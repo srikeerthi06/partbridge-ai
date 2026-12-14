@@ -59,11 +59,29 @@ Cloud Functions deployment requires the Firebase Blaze (pay-as-you-go) plan;
 you are on Spark. Local emulator development remains free. When ready:
 `firebase deploy --only functions,firestore:rules,firestore:indexes,storage`.
 
+## Stage 2A - Google ADK setup
+
+The Python ADK project lives in `agents/` (Python 3.12, `google-adk==2.13.0`).
+It only loads and runs a minimal tool-less agent; Buyer/Supplier workflows come
+later. Quick start:
+
+```powershell
+py -3.12 -m venv agents\.venv
+agents\.venv\Scripts\Activate.ps1
+pip install -r agents/requirements.txt
+Copy-Item agents\partbridge_agents\.env.example agents\partbridge_agents\.env   # add your key
+cd agents; python -m partbridge_agents.check_setup
+```
+
+Full guide: `docs/STAGE_2A_ADK_SETUP.md`.
+
 ## Documents
 
 - `docs/ARCHITECTURE.md` - data model and flows
 - `docs/SECURITY.md` - controls, what is enforced where, known limits
 - `docs/STAGE_1_TEST_REPORT.md` - results, mutation checks, untested items
+- `docs/STAGE_2A_ADK_SETUP.md` - ADK setup and security rules
+- `docs/STAGE_2A_COMPLETION_REPORT.md` - Stage 2A results
 
 ## Roadmap
 

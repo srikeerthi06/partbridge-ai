@@ -1,0 +1,4 @@
+# PARTBRIDGE AI - ADK agents (Stage 2A). Python 3.12 only.
+# Install:  pip install -r agents/requirements.txt
+# Exact, fully resolved versions of every package are in requirements.lock.txt.
+google-adk==2.13.0
