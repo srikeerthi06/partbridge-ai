@@ -480,5 +480,28 @@ exports.finalizeBuyerEnquiry = onCall(
     },
 );
 
+
+/** Returns only the caller's own server-verified account profile.
+ * Used by the separately hosted ADK service to select the correct agent.
+ */
+exports.getMyAccountProfile = onCall(
+    {region: "asia-south1", maxInstances: 20},
+    async (request) => {
+      const {requireActiveUser} = require("./security/gateway");
+      const user = await requireActiveUser(request);
+      const profile = user.profile;
+      return {
+        success: true,
+        profile: {
+          uid: user.uid,
+          role: user.role,
+          name: profile.name,
+          companyName: profile.companyName,
+          status: profile.status,
+        },
+      };
+    },
+);
+
 // Stage 1: marketplace (inventory, catalogue, quotations, orders).
 Object.assign(exports, require("./marketplace/functions"));

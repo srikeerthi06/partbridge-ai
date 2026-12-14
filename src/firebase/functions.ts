@@ -286,3 +286,14 @@ export const listTenantRecords = async (
     { kind: "quotations" | "orders"; limit?: number },
     { success: boolean; records: TenantRecord[] }
   >(functions, "listTenantRecords")(data)).data;
+
+
+export const listSupplierInventory = async (data: { limit?: number } = {}) =>
+  (await httpsCallable<
+    { limit?: number },
+    { success: boolean; records: (TenantRecord & {
+      productName: string; partNumber: string; brand: string; category: string;
+      quantity: number; unitPrice: number; currency: string; specifications?: string;
+      deliveryInfo?: string; status: string; listed: boolean; compatibleModels?: string[];
+    })[] }
+  >(functions, "listSupplierInventory")(data)).data;

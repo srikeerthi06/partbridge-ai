@@ -37,7 +37,7 @@ export interface InventoryItem {
   minOrderQty: number;
   deliveryInfo: string;
   lastUpdated: string;
-  freshnessStatus: 'Recent Demo Snapshot' | 'Needs Review' | 'Manual Upload';
+  freshnessStatus: 'Recent Demo Snapshot' | 'Needs Review' | 'Manual Upload' | 'Live Backend';
 }
 
 export interface SupplierAgentProfile {

@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   Plus,
@@ -14,6 +14,8 @@ import { Modal } from '../components/Modal';
 import { GlassCard } from '../components/GlassCard';
 import { useApp } from '../context/AppContext';
 import { InventoryItem } from '../types';
+import { listSupplierInventory, upsertInventoryItem } from '../firebase/functions';
+import { auth } from '../firebase/firebase';
 
 const emptyForm = {
   productName: '',
@@ -32,13 +34,42 @@ const emptyForm = {
 
 export const InventoryPage: React.FC = () => {
   const [params] = useSearchParams();
-  const {
-    inventory,
-    addInventoryItem,
-    updateInventoryItem,
-    deleteInventoryItem,
-    importInventoryBatch,
-  } = useApp();
+  const { user } = useApp();
+  const [inventory, setInventory] = useState<InventoryItem[]>([]);
+  const [loadingInventory, setLoadingInventory] = useState(true);
+  const [loadError, setLoadError] = useState('');
+
+  const refreshInventory = async () => {
+    setLoadingInventory(true);
+    setLoadError('');
+    try {
+      const result = await listSupplierInventory({ limit: 200 });
+      setInventory(result.records.map((record) => ({
+        id: record.id,
+        productName: record.productName,
+        partNumber: record.partNumber,
+        brand: record.brand,
+        category: record.category || 'General',
+        description: record.specifications || '',
+        specifications: record.specifications || '',
+        availableQuantity: record.quantity,
+        unitPrice: record.unitPrice,
+        currency: record.currency || 'INR',
+        minOrderQty: 1,
+        deliveryInfo: record.deliveryInfo || '',
+        freshnessStatus: 'Live Backend' as InventoryItem['freshnessStatus'],
+        supplierId: auth.currentUser?.uid || '',
+        supplierName: user?.companyName || 'Your Company',
+        lastUpdated: new Date(Number(record.updatedAt || Date.now())).toLocaleString(),
+      })));
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : 'Unable to load private inventory.');
+    } finally {
+      setLoadingInventory(false);
+    }
+  };
+
+  useEffect(() => { void refreshInventory(); }, []);
 
   const [search, setSearch] = useState(params.get('q') || '');
   const [categoryFilter, setCategoryFilter] = useState('All');
@@ -91,74 +122,63 @@ export const InventoryPage: React.FC = () => {
     setModalOpen(true);
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (editingItem) {
-      updateInventoryItem(editingItem.id, form);
-      showToast(`Updated ${form.partNumber} in demo inventory.`);
-    } else {
-      addInventoryItem(form);
-      showToast(`Added ${form.partNumber} to demo inventory.`);
+    try {
+      await upsertInventoryItem({
+        ...(editingItem ? { itemId: editingItem.id } : { idempotencyKey: crypto.randomUUID() }),
+        productName: form.productName,
+        partNumber: form.partNumber,
+        brand: form.brand,
+        category: form.category,
+        specifications: form.specifications || form.description,
+        quantity: form.availableQuantity,
+        unitPrice: form.unitPrice,
+        currency: 'INR',
+        grade: 'unspecified',
+        leadTimeDays: 2,
+        deliveryInfo: form.deliveryInfo,
+        listed: true,
+        status: 'active',
+      });
+      await refreshInventory();
+      showToast(editingItem ? `Updated ${form.partNumber} in secure inventory.` : `Added ${form.partNumber} to secure inventory.`);
+      setModalOpen(false);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Unable to save inventory item.');
     }
-    setModalOpen(false);
   };
 
   const handleCsvUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-
-    const text = await file.text();
-    const lines = text
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .filter(Boolean);
-
-    const parsed: Omit<InventoryItem, 'id' | 'lastUpdated' | 'supplierId' | 'supplierName'>[] = [];
-    // Skip header if present
-    const startIdx = lines[0]?.toLowerCase().includes('part') ? 1 : 0;
-
-    for (let i = startIdx; i < lines.length; i++) {
-      const cols = lines[i].split(',').map((c) => c.trim());
-      if (cols.length >= 3) {
-        parsed.push({
-          productName: cols[0] || `Imported Part ${i}`,
-          partNumber: cols[1] || `IMP-${100 + i}`,
-          brand: cols[2] || 'Generic Industrial',
-          category: cols[3] || 'Bearings',
-          description: cols[4] || 'Uploaded via CSV demo import',
-          specifications: cols[5] || 'Standard OEM tolerances',
-          availableQuantity: Math.max(0, parseInt(cols[6] || '15', 10) || 15),
-          unitPrice: Math.max(1, parseInt(cols[7] || '850', 10) || 850),
-          currency: 'INR',
-          minOrderQty: 1,
-          deliveryInfo: 'Uploaded snapshot estimate',
-          freshnessStatus: 'Manual Upload',
-        });
-      }
+    if (!file.name.toLowerCase().endsWith('.csv') && !file.name.toLowerCase().endsWith('.txt')) {
+      showToast('Please export your spreadsheet as CSV before uploading.');
+      e.target.value = '';
+      return;
     }
-
-    if (parsed.length > 0) {
-      importInventoryBatch(parsed);
-      showToast(`Imported ${parsed.length} items from ${file.name} (local demo state).`);
-    } else {
-      // If user uploads a binary .xlsx file in demo, simulate clean sample batch extraction
-      importInventoryBatch([
-        {
-          productName: 'FAG Tapered Roller Bearing 30206',
-          partNumber: 'FAG-30206-A',
-          brand: 'FAG',
-          category: 'Bearings',
-          description: `Parsed from ${file.name} upload`,
-          specifications: 'ID: 30mm | OD: 62mm | Width: 17.25mm',
-          availableQuantity: 18,
-          unitPrice: 920,
-          currency: 'INR',
-          minOrderQty: 2,
-          deliveryInfo: '2-3 days (Demo Estimate)',
-          freshnessStatus: 'Manual Upload',
-        },
-      ]);
-      showToast(`Processed spreadsheet ${file.name} into local demo inventory.`);
+    try {
+      const lines = (await file.text()).split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+      const start = lines[0]?.toLowerCase().includes('part') ? 1 : 0;
+      let saved = 0;
+      for (let i = start; i < lines.length; i++) {
+        const cols = lines[i].split(',').map((value) => value.trim());
+        if (cols.length < 3 || !cols[0] || !cols[1] || !cols[2]) continue;
+        await upsertInventoryItem({
+          idempotencyKey: crypto.randomUUID(),
+          productName: cols[0], partNumber: cols[1], brand: cols[2],
+          category: cols[3] || 'General', specifications: cols[4] || '',
+          quantity: Math.max(0, Number(cols[5] || 0)),
+          unitPrice: Math.max(1, Number(cols[6] || 1)), currency: 'INR',
+          grade: 'unspecified', leadTimeDays: 2, listed: true, status: 'active',
+        });
+        saved++;
+      }
+      await refreshInventory();
+      showToast(`Uploaded ${saved} CSV rows to your private supplier inventory.`);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'CSV import failed.');
+      await refreshInventory();
     }
     e.target.value = '';
   };
@@ -186,7 +206,7 @@ export const InventoryPage: React.FC = () => {
           <input
             ref={csvInputRef}
             type="file"
-            accept=".csv,.txt,.xlsx,.xls"
+            accept=".csv,.txt"
             className="hidden"
             onChange={handleCsvUpload}
           />
@@ -207,16 +227,13 @@ export const InventoryPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Freshness & Demo Notice */}
-      <GlassCard glowColor="amber" className="p-4 flex items-start gap-3">
-        <Info className="w-4 h-4 text-[#FFB547] shrink-0 mt-0.5" />
+      <GlassCard glowColor="emerald" className="p-4 flex items-start gap-3">
+        <Info className="w-4 h-4 text-[#22C98A] shrink-0 mt-0.5" />
         <p className="text-xs text-[#9AA9C2] leading-relaxed">
-          <strong className="text-[#FFB547]">Inventory Freshness Notice:</strong> This demo stores
-          inventory snapshots in browser localStorage. Uploaded CSV/Excel records are marked{' '}
-          <span className="text-[#F5F7FF] font-medium">Manual Upload</span> with a timestamp and are
-          never represented as live or continuously synchronized ERP stock.
+          <strong className="text-[#22C98A]">Private supplier inventory:</strong> Records load from the authenticated supplier tenant through Cloud Functions. Exact price and stock are not exposed in public catalogue search.
         </p>
       </GlassCard>
+      {loadError && <p role="alert" className="text-xs text-rose-300">{loadError}</p>}
 
       {/* Search & Category Filter */}
       <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
@@ -247,28 +264,36 @@ export const InventoryPage: React.FC = () => {
         </div>
       </div>
 
-      <InventoryTable
-        items={filtered}
-        onEdit={openEdit}
-        onDelete={(id) => {
-          deleteInventoryItem(id);
-          showToast('Deleted product from demo inventory.');
-        }}
-        onQuickStockChange={(id, delta) => {
-          const item = inventory.find((i) => i.id === id);
-          if (!item) return;
-          updateInventoryItem(id, {
-            availableQuantity: Math.max(0, item.availableQuantity + delta),
-          });
-        }}
-      />
+      {loadingInventory ? <p className="py-8 text-center text-sm text-slate-400">Loading your secure inventory…</p> : (
+        <InventoryTable
+          items={filtered}
+          onEdit={openEdit}
+          onDelete={async (id) => {
+            const item = inventory.find((entry) => entry.id === id);
+            if (!item) return;
+            try {
+              await upsertInventoryItem({ itemId: id, productName: item.productName, partNumber: item.partNumber, brand: item.brand, category: item.category, specifications: item.specifications, quantity: item.availableQuantity, unitPrice: item.unitPrice, currency: 'INR', grade: 'unspecified', leadTimeDays: 2, listed: false, status: 'archived' });
+              await refreshInventory();
+              showToast('Product archived in your secure inventory.');
+            } catch (error) { showToast(error instanceof Error ? error.message : 'Unable to archive product.'); }
+          }}
+          onQuickStockChange={async (id, delta) => {
+            const item = inventory.find((entry) => entry.id === id);
+            if (!item) return;
+            try {
+              await upsertInventoryItem({ itemId: id, productName: item.productName, partNumber: item.partNumber, brand: item.brand, category: item.category, specifications: item.specifications, quantity: Math.max(0, item.availableQuantity + delta), unitPrice: item.unitPrice, currency: 'INR', grade: 'unspecified', leadTimeDays: 2, listed: true, status: 'active' });
+              await refreshInventory();
+            } catch (error) { showToast(error instanceof Error ? error.message : 'Unable to update stock.'); }
+          }}
+        />
+      )}
 
       {/* Add / Edit Product Modal */}
       <Modal
         isOpen={modalOpen}
         onClose={() => setModalOpen(false)}
-        title={editingItem ? `Edit ${editingItem.partNumber}` : 'Add Spare Part to Demo Inventory'}
-        subtitle="Changes persist in local browser demo state"
+        title={editingItem ? `Edit ${editingItem.partNumber}` : 'Add Spare Part to Secure Inventory'}
+        subtitle="Changes are saved to your authenticated supplier tenant"
         maxWidth="max-w-2xl"
       >
         <form onSubmit={handleSave} className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">

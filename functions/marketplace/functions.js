@@ -561,3 +561,53 @@ exports.listTenantRecords = onCall(OPTIONS, async (request) => {
     };
   });
 });
+
+
+// Supplier-private inventory listing. Tenant scope is always the caller UID.
+exports.listSupplierInventory = onCall(OPTIONS, async (request) => {
+  const user = await authorizeRole(request, "inventory:manage", "supplier");
+  const data = request.data || {};
+  validateRequestSize(data, 1000);
+  validateObject(data, ["limit"]);
+  const limit = data.limit === undefined ? 100 : intInRange(data.limit, "limit", 1, 200);
+  await consumeRateLimit(user, "inventory_list");
+  return safely("listSupplierInventory", async () => {
+    const snap = await getTenantCollection(user, "inventory")
+        .orderBy("updatedAt", "desc").limit(limit).get();
+    return {success: true, records: snap.docs.map((d) => safeRecord(d.id, d.data()))};
+  });
+});
+
+
+// Private inventory lookup for the signed-in supplier only.
+exports.searchMyInventory = onCall(OPTIONS, async (request) => {
+  const user = await authorizeRole(request, "inventory:manage", "supplier");
+  const data = request.data || {};
+  validateRequestSize(data, 2000);
+  validateObject(data, ["partNumber", "keywords", "limit"]);
+  const partNumber = optionalString(data.partNumber, "partNumber", 80);
+  const keywords = optionalString(data.keywords, "keywords", 200);
+  const limit = data.limit === undefined ? 10 : intInRange(data.limit, "limit", 1, 20);
+  if (!partNumber && !keywords) {
+    throw new HttpsError("invalid-argument", "Provide a part number or search keywords.");
+  }
+  await consumeRateLimit(user, "supplier_inventory_search");
+  return safely("searchMyInventory", async () => {
+    const snap = await getTenantCollection(user, "inventory")
+        .where("status", "==", "active").limit(200).get();
+    const code = partNumber ? normalizeCode(partNumber) : "";
+    const terms = tokenize(keywords || "", 10);
+    const records = snap.docs.map((d) => ({id: d.id, ...d.data()})).filter((item) => {
+      const partMatch = code && normalizeCode(item.partNumber) === code;
+      const text = [item.productName, item.partNumber, item.brand, item.category, item.specifications].join(" ").toLowerCase();
+      const keywordMatch = terms.length > 0 && terms.some((term) => text.includes(term));
+      return partMatch || keywordMatch;
+    }).slice(0, limit).map((item) => ({
+      itemId: item.id, productName: item.productName, partNumber: item.partNumber,
+      brand: item.brand, category: item.category, exactQuantity: item.quantity,
+      unitPrice: item.unitPrice, currency: item.currency, grade: item.grade,
+      leadTimeDays: item.leadTimeDays, specifications: item.specifications,
+    }));
+    return {success: true, records, informationSource: "supplier_private_inventory"};
+  });
+});

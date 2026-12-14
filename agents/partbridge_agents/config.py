@@ -11,7 +11,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 
-DEFAULT_MODEL = "gemini-3.5-flash"  # ADK 2.13's own default for `adk create`
+DEFAULT_MODEL = "gemini-2.5-flash"  # ADK 2.13's own default for `adk create`
 _TRUE = {"1", "true", "yes", "on"}
 
 

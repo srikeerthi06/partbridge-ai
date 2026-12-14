@@ -30,3 +30,14 @@ emulator (NOT yet run).
   ID derivation) are shadowed by other layers; this is defence in depth, not a gap.
 - Supplier-authored text (product names, notes) is untrusted. Stage 2 agents
   must treat it as data, never instructions; Stage 1 only stores and returns it.
+
+
+## ADK API integration (added after Stage 2A)
+
+- The ADK HTTP gateway verifies Firebase ID tokens and obtains role/status from the `getMyAccountProfile` callable; role is never accepted from the browser.
+- Buyer and supplier agents have separate tool lists. The supplier inventory lookup is tenant-scoped by the Node callable to the authenticated supplier UID.
+- Python agent tools call only Node callable functions. They do not query Firestore or Storage.
+- Agent API applies a per-process request limit; production must also apply a shared gateway/API limit because multiple workers do not share in-memory counters.
+- Firebase ID-token revocation checks run when Application Default Credentials are available; local emulator mode uses signature/expiry verification without revocation lookup.
+- The buyer LLM cannot submit RFQs or place orders. RFQs use an explicit website control; orders and supplier order acceptance remain separate explicit backend operations.
+- Real PSTN voice calls are not implemented. Do not enable a phone-call workflow until provider credentials, buyer consent, webhook signatures, concurrency limits, audit records and regional compliance checks are in place.

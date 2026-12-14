@@ -47,3 +47,19 @@ written by the backend for a counterparty it resolved and validated itself.
 Duplicate-order protection has independent layers: idempotency key,
 deterministic order ID per quotation, quote status `ordered`, and Firestore
 transaction retry on contention.
+
+
+## Authenticated ADK gateway (added after Stage 2A)
+
+```
+React website --Firebase ID token--> Python ADK API
+   |                                  | verify token
+   |                                  | call getMyAccountProfile
+   |                                  v
+   +--callable marketplace API<-- ADK tools (Node Cloud Functions)
+                                      |
+                                      v
+                                   Firestore
+```
+
+The Python service selects the Buyer or Supplier agent using the profile returned by the authenticated `getMyAccountProfile` callable. Agent tools forward the caller's Firebase ID token to Node callable functions. The Node security gateway derives UID, role and tenant from Firebase Auth and the server profile. Python does not directly read or write Firestore/Storage. Supplier-only inventory search always scopes to the authenticated supplier tenant.

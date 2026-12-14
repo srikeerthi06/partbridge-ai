@@ -9,6 +9,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { DashboardLayout } from '../layouts/DashboardLayout';
+import { AgentChat } from '../components/AgentChat';
 import { GlassCard } from '../components/GlassCard';
 import { AgentOrb } from '../components/AgentOrb';
 import { useApp } from '../context/AppContext';
@@ -448,6 +449,7 @@ export const SupplierAgentPage: React.FC = () => {
           </GlassCard>
         </div>
       </form>
+      <div className="mt-6"><AgentChat title="Supplier AI Sales Agent" /></div>
     </DashboardLayout>
   );
 };

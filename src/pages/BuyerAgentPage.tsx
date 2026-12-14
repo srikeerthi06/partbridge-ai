@@ -13,6 +13,9 @@ import {
   Trash2,
 } from 'lucide-react';
 import { DashboardLayout } from '../layouts/DashboardLayout';
+import { AgentChat } from '../components/AgentChat';
+import { searchCatalogue, requestQuotations, type CatalogueResult } from '../firebase/functions';
+import { useAuth } from '../context/AuthContext';
 import { GlassCard } from '../components/GlassCard';
 import {
   createBuyerEnquiryUploadSession,
@@ -100,6 +103,12 @@ export const BuyerAgentPage: React.FC = () => {
   const [submitted, setSubmitted] = useState<SubmittedRequirement | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submissionError, setSubmissionError] = useState('');
+  const { profile } = useAuth();
+  const [catalogueResults, setCatalogueResults] = useState<CatalogueResult[]>([]);
+  const [selectedListings, setSelectedListings] = useState<string[]>([]);
+  const [catalogueLoading, setCatalogueLoading] = useState(false);
+  const [rfqLoading, setRfqLoading] = useState(false);
+  const [catalogueMessage, setCatalogueMessage] = useState('');
 
   useEffect(() => {
     if (initialQuery) {
@@ -360,6 +369,51 @@ export const BuyerAgentPage: React.FC = () => {
     setSubmitted(null);
     setSubmissionError('');
     attemptRef.current = null;
+  };
+
+  const handleCatalogueSearch = async () => {
+    if (!modelNumber.trim() && !description.trim()) {
+      setCatalogueMessage('Enter a machine model number or part description first.');
+      return;
+    }
+    setCatalogueLoading(true);
+    setCatalogueMessage('');
+    setSelectedListings([]);
+    try {
+      const result = await searchCatalogue({
+        partNumber: modelNumber.trim() || undefined,
+        machineModel: modelNumber.trim() || undefined,
+        keywords: description.trim() || undefined,
+        limit: 20,
+      });
+      setCatalogueResults(result.results);
+      setCatalogueMessage(result.results.length ? `Found ${result.results.length} public catalogue match(es). Prices and exact stock are not shown until a supplier responds.` : 'No public catalogue matches were found. Try a part number or different keywords.');
+    } catch (error) {
+      setCatalogueMessage(error instanceof Error ? error.message : 'Catalogue search failed.');
+    } finally {
+      setCatalogueLoading(false);
+    }
+  };
+
+  const handleRequestQuotes = async () => {
+    if (selectedListings.length === 0 || rfqLoading) return;
+    setRfqLoading(true);
+    setCatalogueMessage('');
+    try {
+      const result = await requestQuotations({
+        idempotencyKey: crypto.randomUUID(),
+        listingIds: selectedListings,
+        quantity: 1,
+        requirementSummary: `${modelNumber.trim()} — ${description.trim()}`.slice(0, 2000),
+        deliveryLocation: profile?.location || 'Location to be confirmed',
+      });
+      setCatalogueMessage(`Quotation requests submitted to ${result.quotations.length} selected supplier(s). Suppliers must confirm price and stock before an offer is treated as confirmed.`);
+      setSelectedListings([]);
+    } catch (error) {
+      setCatalogueMessage(error instanceof Error ? error.message : 'Unable to request quotations.');
+    } finally {
+      setRfqLoading(false);
+    }
   };
 
   return (
@@ -737,7 +791,7 @@ export const BuyerAgentPage: React.FC = () => {
 
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-t border-white/10 pt-5">
                 <p className="text-xs text-[#9AA9C2]">
-                  Submit your model number and spare part description. A reference photo is optional. If attached, it will undergo secure image validation. AI image analysis and live supplier matching are not active yet.
+                  Submit your model number and spare part description. A reference photo is optional. If attached, it will undergo secure image validation. Image-based part recognition is not active yet; use the secure catalogue search below to find supplier listings.
                 </p>
 
                 <button
@@ -762,6 +816,35 @@ export const BuyerAgentPage: React.FC = () => {
           </GlassCard>
         )}
       </div>
+      <GlassCard className="mt-6 p-5">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-base font-bold text-white">Search supplier catalogue</h3>
+            <p className="mt-1 text-xs text-slate-400">Search public part listings, then explicitly choose suppliers before sending an RFQ.</p>
+          </div>
+          <button type="button" onClick={handleCatalogueSearch} disabled={catalogueLoading} className="rounded-xl bg-cyan-500 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50">
+            {catalogueLoading ? 'Searching…' : 'Search catalogue'}
+          </button>
+        </div>
+        {catalogueMessage && <p role="status" className="mb-3 text-xs text-cyan-200">{catalogueMessage}</p>}
+        <div className="space-y-2">
+          {catalogueResults.map((item) => (
+            <label key={item.listingId} className="flex cursor-pointer items-start gap-3 rounded-xl border border-white/10 bg-[#091222] p-3">
+              <input type="checkbox" checked={selectedListings.includes(item.listingId)} onChange={(event) => setSelectedListings((current) => event.target.checked ? [...current, item.listingId] : current.filter((id) => id !== item.listingId))} className="mt-1" />
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-semibold text-white">{item.productName} · {item.partNumber}</span>
+                <span className="mt-1 block text-xs text-slate-400">{item.brand} · {item.companyName} · {item.location}</span>
+                <span className="mt-1 block text-[11px] text-cyan-200">{item.availability.replaceAll('_', ' ')} · {item.matchReasons.join(', ')}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+        {catalogueResults.length > 0 && <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+          <p className="text-xs text-slate-400">{selectedListings.length} supplier(s) selected · quantity 1 · delivery location: {profile?.location || 'to be confirmed'}</p>
+          <button type="button" onClick={handleRequestQuotes} disabled={!selectedListings.length || rfqLoading} className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white disabled:opacity-40">{rfqLoading ? 'Sending requests…' : 'Request supplier quotes'}</button>
+        </div>}
+      </GlassCard>
+      <div className="mt-6"><AgentChat title="Buyer AI Agent" /></div>
     </DashboardLayout>
   );
 };

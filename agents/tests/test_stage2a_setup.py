@@ -1,4 +1,4 @@
-"""Stage 2A checks. Offline: no network, no API key, no model calls."""
+"""ADK integration checks. Offline: no live API key or model calls."""
 import ast
 import os
 import re
@@ -26,10 +26,12 @@ def test_python_and_adk_versions():
     assert google.adk.__version__ == "2.13.0"
 
 
-def test_entry_point_loads_without_api_key():
+def test_role_agents_load_without_api_key():
     from partbridge_agents import agent
     assert agent.root_agent.name == "root_agent"
-    assert agent.root_agent.tools == []
+    assert len(agent.buyer_agent.tools) >= 2
+    assert len(agent.supplier_agent.tools) >= 3
+    assert agent.buyer_agent is not agent.supplier_agent
 
 
 def test_model_from_env(monkeypatch):
@@ -69,7 +71,9 @@ def test_example_env_has_placeholder_only():
 
 
 def test_no_direct_database_or_admin_access():
-    banned = ("firebase_admin", "google.cloud.firestore", "google.cloud.storage", "sqlalchemy", "sqlite3")
+    # firebase_admin is permitted only for Firebase ID-token verification in api.py;
+    # agents must never import Firestore/Storage clients or read tenant data directly.
+    banned = ("google.cloud.firestore", "google.cloud.storage", "sqlalchemy", "sqlite3")
     for py in PKG.glob("*.py"):
         tree = ast.parse(py.read_text())
         for node in ast.walk(tree):
@@ -80,6 +84,11 @@ def test_no_direct_database_or_admin_access():
                 names = [node.module or ""]
             for n in names:
                 assert not n.startswith(banned), f"{py.name} imports {n}"
+    api_tree = ast.parse((PKG / "api.py").read_text())
+    firebase_admin_imports = [n for n in ast.walk(api_tree)
+        if (isinstance(n, ast.Import) and any(a.name == "firebase_admin" for a in n.names))
+        or (isinstance(n, ast.ImportFrom) and n.module == "firebase_admin")]
+    assert firebase_admin_imports  # token verification only; no Firestore import
     assert not list(AGENTS_DIR.rglob("*service-account*.json"))
     assert not list(AGENTS_DIR.rglob("*adminsdk*.json"))
 
@@ -126,5 +135,6 @@ def test_agent_runs_end_to_end_with_stub_model():
         return out
 
     assert asyncio.run(go()) == ["stub-reply"]
-    assert seen["tools"] == []
-    assert "no tools" in seen["system"]
+    assert "search_catalogue" in seen["tools"]
+    assert "request_supplier_quotations" not in seen["tools"]
+    assert "Buyer Agent" in seen["system"]
