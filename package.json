@@ -6,7 +6,10 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:functions": "npm --prefix functions test",
+    "test:emulator": "firebase emulators:exec --only firestore \"node --test functions/security/idempotency.test.js functions/security/rateLimit.test.js functions/security/emulator.test.js functions/marketplace/functions.test.js\"",
+    "test:rules": "firebase emulators:exec --only firestore \"node --test firestore.rules.test.cjs firestore.rules.stage1.test.cjs\""
   },
   "dependencies": {
     "firebase": "^13.5.0",

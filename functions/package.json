@@ -7,7 +7,8 @@
     "shell": "firebase functions:shell",
     "start": "npm run shell",
     "deploy": "firebase deploy --only functions",
-    "logs": "firebase functions:log"
+    "logs": "firebase functions:log",
+    "test": "node --test marketplace/logic.test.js marketplace/functions.test.js security/security.test.js security/validation.test.js security/imageValidation.test.js"
   },
   "engines": {
     "node": "24"

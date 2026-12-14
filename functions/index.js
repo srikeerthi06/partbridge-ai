@@ -480,3 +480,5 @@ exports.finalizeBuyerEnquiry = onCall(
     },
 );
 
+// Stage 1: marketplace (inventory, catalogue, quotations, orders).
+Object.assign(exports, require("./marketplace/functions"));

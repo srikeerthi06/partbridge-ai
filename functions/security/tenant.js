@@ -5,6 +5,7 @@ const ALLOWED_COLLECTIONS = [
   "inventory",
   "enquiries",
   "quotations",
+  "orders",
   "conversations",
   "agent_memory",
   "audit_logs",

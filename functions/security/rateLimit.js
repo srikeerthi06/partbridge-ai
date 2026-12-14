@@ -12,6 +12,13 @@ const RATE_LIMIT_POLICIES = Object.freeze({
   quotation_create: {maxRequests: 20, windowMs: 60 * 1000},
   supplier_call: {maxRequests: 5, windowMs: 60 * 60 * 1000},
   conversation_send: {maxRequests: 30, windowMs: 60 * 1000},
+  inventory_write: {maxRequests: 60, windowMs: 60 * 1000},
+  catalogue_search: {maxRequests: 60, windowMs: 60 * 1000},
+  quotation_request: {maxRequests: 10, windowMs: 60 * 1000},
+  quotation_respond: {maxRequests: 30, windowMs: 60 * 1000},
+  order_create: {maxRequests: 10, windowMs: 60 * 1000},
+  order_respond: {maxRequests: 30, windowMs: 60 * 1000},
+  record_list: {maxRequests: 60, windowMs: 60 * 1000},
 });
 
 const RATE_LIMIT_COLLECTION = "_security_rate_limits";

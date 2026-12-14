@@ -32,3 +32,38 @@ coverage/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Python virtual environments
+.venv/
+venv/
+agents/.venv/
+
+# Python cache and compiled files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Backup files
+*.bak
+*.backup
+*.old
+
+# Debug output
+functions-debug.txt
+# Python virtual environments
+.venv/
+venv/
+agents/.venv/
+
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Backup files
+*.bak
+*.backup
+*.old
+
+# Debug output
+functions-debug.txt

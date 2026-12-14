@@ -147,3 +147,142 @@ export async function finalizeBuyerEnquiry(
   const result = await finalizeBuyerEnquiryCallable(data);
   return result.data;
 }
+
+// ---------------- MARKETPLACE (Stage 1) ----------------
+// Typed wrappers over the secure Cloud Functions. The client never sends a
+// supplier ID, buyer ID, tenant ID or role: identity comes from Firebase Auth
+// on the server.
+
+export interface InventoryItemInput {
+  itemId?: string;
+  idempotencyKey?: string;
+  productName: string;
+  partNumber: string;
+  brand: string;
+  compatibleModels?: string[];
+  specifications?: string;
+  category?: string;
+  quantity: number;
+  unitPrice: number;
+  currency?: "INR" | "USD" | "EUR";
+  grade?: "oem" | "genuine" | "aftermarket" | "refurbished" | "unspecified";
+  leadTimeDays?: number;
+  deliveryInfo?: string;
+  listed?: boolean;
+  status?: "active" | "archived";
+}
+
+export interface CatalogueSearchRequest {
+  partNumber?: string;
+  machineModel?: string;
+  brand?: string;
+  keywords?: string;
+  limit?: number;
+}
+
+export interface CatalogueResult {
+  listingId: string;
+  companyName: string;
+  location: string;
+  productName: string;
+  partNumber: string;
+  brand: string;
+  category: string;
+  grade: string;
+  compatibleModels: string[];
+  availability: "in_stock" | "limited" | "out_of_stock";
+  leadTimeDays: number;
+  verificationStatus: string;
+  informationSource: "catalogue";
+  matchReasons: string[];
+  relevance: number;
+}
+
+export interface QuotationRequestInput {
+  idempotencyKey: string;
+  listingIds: string[];
+  quantity: number;
+  requirementSummary: string;
+  deliveryLocation: string;
+  requiredByDate?: string;
+}
+
+export interface QuotationDecisionInput {
+  quoteId: string;
+  decision: "quote" | "decline";
+  validUntilMs?: number;
+  notes?: string;
+  leadTimeDays?: number;
+}
+
+export interface PlaceOrderInput {
+  idempotencyKey: string;
+  quoteId: string;
+  quantity: number;
+  deliveryAddress: string;
+  buyerConfirmation: true;
+}
+
+export interface PlaceOrderResult {
+  success: boolean;
+  orderId: string;
+  quoteId: string;
+  quantity: number;
+  status: "pending_supplier_acceptance";
+  paymentStatus: "not_started";
+  totalAmount: number;
+  currency: string;
+}
+
+export interface TenantRecord {
+  id: string;
+  status: string;
+  [field: string]: unknown;
+}
+
+export const upsertInventoryItem = async (data: InventoryItemInput) =>
+  (await httpsCallable<
+    InventoryItemInput,
+    { success: boolean; itemId: string; listed: boolean }
+  >(functions, "upsertInventoryItem")(data)).data;
+
+export const searchCatalogue = async (data: CatalogueSearchRequest) =>
+  (await httpsCallable<
+    CatalogueSearchRequest,
+    { success: boolean; informationSource: "catalogue";
+      results: CatalogueResult[] }
+  >(functions, "searchCatalogue")(data)).data;
+
+export const requestQuotations = async (data: QuotationRequestInput) =>
+  (await httpsCallable<
+    QuotationRequestInput,
+    { success: boolean;
+      quotations: { quoteId: string; supplierCompanyName: string;
+        productName: string; status: string }[] }
+  >(functions, "requestQuotations")(data)).data;
+
+export const respondToQuotation = async (data: QuotationDecisionInput) =>
+  (await httpsCallable<
+    QuotationDecisionInput,
+    { success: boolean; quoteId: string; status: string }
+  >(functions, "respondToQuotation")(data)).data;
+
+export const placeOrder = async (data: PlaceOrderInput) =>
+  (await httpsCallable<PlaceOrderInput, PlaceOrderResult>(
+    functions, "placeOrder")(data)).data;
+
+export const respondToOrder = async (
+  data: { orderId: string; decision: "accept" | "reject" },
+) =>
+  (await httpsCallable<
+    { orderId: string; decision: "accept" | "reject" },
+    { success: boolean; orderId: string; status: string }
+  >(functions, "respondToOrder")(data)).data;
+
+export const listTenantRecords = async (
+  data: { kind: "quotations" | "orders"; limit?: number },
+) =>
+  (await httpsCallable<
+    { kind: "quotations" | "orders"; limit?: number },
+    { success: boolean; records: TenantRecord[] }
+  >(functions, "listTenantRecords")(data)).data;

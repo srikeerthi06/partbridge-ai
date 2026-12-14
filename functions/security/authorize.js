@@ -11,7 +11,13 @@ const COLLECTION_PERMISSIONS = Object.freeze({
   ],
   quotations: [
     "quotations:create",
+    "quotations:request",
     "quotations:read",
+  ],
+  orders: [
+    "orders:create",
+    "orders:read",
+    "orders:respond",
   ],
   conversations: [
     "conversations:read",
