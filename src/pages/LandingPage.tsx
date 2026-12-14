@@ -22,7 +22,7 @@ import {
   Layers,
 } from 'lucide-react';
 import { Navbar } from '../components/Navbar';
-import { AgentNetwork3D } from '../components/AgentNetwork3D';
+import { IndustrialHero3D } from '../components/IndustrialHero3D';
 import { AnimatedCounter } from '../components/AnimatedCounter';
 import { GlassCard } from '../components/GlassCard';
 import { SecurityGatewayVisual } from '../components/SecurityGatewayVisual';
@@ -73,30 +73,92 @@ export const LandingPage: React.FC = () => {
       title: 'Buyer submits a spare-parts requirement',
       desc: 'Enter part numbers, technical specs, quantity, or upload a part photo.',
       icon: Send,
+      image: '/images/step-1-requirement.jpg',
+      alt: 'Maintenance engineer inspecting a steel bearing and entering specifications on a rugged industrial tablet',
     },
     {
       num: '02',
       title: 'Buyer agent understands the requirement',
       desc: 'Normalizes model codes, tolerances, and filters registered suppliers.',
       icon: Cpu,
+      image: '/images/step-2-automation.jpg',
+      alt: 'Industrial robotic manufacturing line representing automated technical specification processing',
     },
     {
       num: '03',
       title: 'Supplier agents receive enquiries',
       desc: 'Authenticated RFQs pass through the Agent Security Gateway.',
       icon: ShieldCheck,
+      image: '/images/step-3-facility.jpg',
+      alt: 'Modern CNC machining facility connected to supplier procurement agents',
     },
     {
       num: '04',
       title: 'Supplier agents check their own inventory',
       desc: 'Each agent queries only its isolated supplier catalogue and pricing rules.',
       icon: Database,
+      image: '/images/supplier-logistics-bins.jpg',
+      alt: 'Automated small-parts storage bins and packaging line for inventory verification',
     },
     {
       num: '05',
       title: 'Buyer receives verified demo responses',
       desc: 'Compare stock, demo price, delivery estimates, and escalate edge cases.',
       icon: CheckCircle2,
+      image: '/images/supplier-warehouse-shelves.jpg',
+      alt: 'Industrial spare-parts distribution warehouse preparing fulfilled orders for dispatch',
+    },
+  ];
+
+  const sparePartsCategories = [
+    {
+      name: 'Industrial Gears',
+      subtitle: 'Helical, Bevel & Pinion Drives',
+      sampleCode: 'MOD-4-HEL',
+      image: '/images/part-gears.jpg',
+      alt: 'Precision-machined hardened steel helical and bevel industrial gears',
+    },
+    {
+      name: 'Precision Bearings',
+      subtitle: 'Deep-Groove, Roller & Sealed Units',
+      sampleCode: 'SKF-6205',
+      image: '/images/part-bearings.jpg',
+      alt: 'Stainless steel ball bearings and spherical roller bearings',
+    },
+    {
+      name: 'Pumps & Motors',
+      subtitle: 'Centrifugal Pumps & Three-Phase Drives',
+      sampleCode: 'IE3-7.5KW',
+      image: '/images/part-pumps-motors.jpg',
+      alt: 'Industrial centrifugal pump coupled to a finned three-phase electric motor',
+    },
+    {
+      name: 'Hydraulic Components',
+      subtitle: 'Cylinders, Manifolds & High-Pressure Units',
+      sampleCode: 'HYD-350BAR',
+      image: '/images/part-hydraulics.jpg',
+      alt: 'Heavy-duty industrial hydraulic cylinder and actuator unit',
+    },
+    {
+      name: 'Valves & Fittings',
+      subtitle: 'Flanged Gate, Ball Valves & Couplings',
+      sampleCode: 'CF8-150LB',
+      image: '/images/part-valves.jpg',
+      alt: 'Stainless steel flanged industrial gate valve',
+    },
+    {
+      name: 'Machine Components',
+      subtitle: '5-Axis CNC Spindles & Linear Guides',
+      sampleCode: 'CNC-250X',
+      image: '/images/part-machine-components.jpg',
+      alt: '5-axis CNC machining center producing precision industrial machine components',
+    },
+    {
+      name: 'Electrical & Mechanical Parts',
+      subtitle: 'Servo Actuators, Controls & Relays',
+      sampleCode: 'SRV-PLC-09',
+      image: '/images/part-electrical-mechanical.jpg',
+      alt: 'Industrial robotic control module and electromechanical assembly',
     },
   ];
 
@@ -138,12 +200,12 @@ export const LandingPage: React.FC = () => {
       <Navbar />
 
       {/* SECTION B: HERO */}
-      <section id="hero" className="relative pt-28 pb-16 lg:pt-32 lg:pb-24 bg-cyber-grid">
+      <section id="hero" className="relative pt-28 pb-16 lg:pt-32 lg:pb-24 bg-cyber-grid overflow-hidden">
         {/* Ambient radial lighting */}
         <div className="pointer-events-none absolute -top-24 left-1/4 w-96 h-96 rounded-full bg-[#397BFF]/20 blur-[130px]" />
         <div className="pointer-events-none absolute top-32 right-1/5 w-96 h-96 rounded-full bg-[#875BFF]/15 blur-[130px]" />
 
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+        <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
           <motion.div
             initial={{ opacity: 0, y: 18 }}
             animate={{ opacity: 1, y: 0 }}
@@ -189,31 +251,31 @@ export const LandingPage: React.FC = () => {
             </div>
           </motion.div>
 
-          {/* Right: 3D Interactive Visualization */}
+          {/* Right: Interactive Real 3D Industrial Assembly + AI Network */}
           <motion.div
             initial={{ opacity: 0, scale: 0.96 }}
             animate={{ opacity: 1, scale: 1 }}
             transition={{ duration: 0.6, delay: 0.1 }}
             className="lg:col-span-6 relative"
           >
-            <div className="relative rounded-3xl border border-[#397BFF]/25 bg-[#0C1324]/60 backdrop-blur-xl p-2 shadow-[0_24px_80px_-20px_rgba(57,123,255,0.28)]">
+            <div className="relative rounded-3xl border border-[#397BFF]/30 bg-[#0C1324]/70 backdrop-blur-xl p-2 shadow-[0_24px_80px_-20px_rgba(57,123,255,0.34)]">
               <div className="flex items-center justify-between px-4 pt-3 pb-1">
                 <div className="inline-flex items-center gap-2 rounded-full border border-[#22C98A]/40 bg-[#22C98A]/10 px-3 py-1 text-[11px] font-mono-tech text-[#22C98A]">
                   <span className="h-2 w-2 rounded-full bg-[#22C98A] animate-ping" />
-                  AI AGENT NETWORK: ONLINE
+                  3D HARDWARE + AI MESH: LIVE
                 </div>
                 <span className="text-[11px] font-mono-tech text-[#9AA9C2]">
-                  Move cursor to orbit mesh
+                  Hover parts &amp; move cursor
                 </span>
               </div>
 
-              <div className="h-[380px] sm:h-[430px] w-full">
-                <AgentNetwork3D />
+              <div className="h-[400px] sm:h-[460px] w-full">
+                <IndustrialHero3D />
               </div>
 
               <div className="grid grid-cols-3 gap-2 px-4 pb-3 text-[11px] font-mono-tech">
                 <div className="rounded-lg bg-[#070B16]/80 border border-[#397BFF]/30 px-2.5 py-1.5 text-center">
-                  <span className="text-[#397BFF]">●</span> Buyer Sphere
+                  <span className="text-[#397BFF]">●</span> Buyer AI + Parts
                 </div>
                 <div className="rounded-lg bg-[#070B16]/80 border border-[#22C98A]/30 px-2.5 py-1.5 text-center">
                   <span className="text-[#22C98A]">◆</span> Security Gateway
@@ -384,11 +446,154 @@ export const LandingPage: React.FC = () => {
               highlightMode={activeSystem === 'gateway' ? 'normal' : 'suspicious'}
             />
           </div>
+
+          {/* Buyer & Supplier Real-World Visual Showcase */}
+          <div className="mt-10 grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {/* Buyer Section Visual */}
+            <GlassCard glowColor="blue" className="group overflow-hidden p-0">
+              <div className="relative h-64 sm:h-72 overflow-hidden">
+                <img
+                  src="/images/buyer-engineer-inspection.jpg"
+                  alt="Industrial plant engineers inspecting precision steel bearings and gears with digital calipers and technical schematics"
+                  loading="lazy"
+                  className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
+                />
+                <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#111B30] via-[#111B30]/35 to-transparent" />
+                <span className="absolute top-4 left-4 rounded-full border border-[#397BFF]/45 bg-[#070B16]/80 backdrop-blur-md px-3 py-1 text-[11px] font-mono-tech text-[#00D5FF]">
+                  FOR INDUSTRIAL BUYERS
+                </span>
+              </div>
+              <div className="p-6 space-y-3">
+                <h3 className="text-xl font-bold font-display text-[#F5F7FF]">
+                  Empower Plant Engineers &amp; Procurement Teams
+                </h3>
+                <p className="text-xs sm:text-sm text-[#9AA9C2] leading-relaxed">
+                  Inspect failed components, capture part numbers and photos, verify technical
+                  tolerances, and compare verified supplier quotations without endless phone calls.
+                </p>
+                <div className="pt-1">
+                  <Link
+                    to="/buyer"
+                    className="inline-flex items-center gap-2 text-xs font-semibold text-[#00D5FF] hover:underline"
+                  >
+                    Open Buyer Command Center
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </Link>
+                </div>
+              </div>
+            </GlassCard>
+
+            {/* Supplier Section Visual */}
+            <GlassCard glowColor="violet" className="group overflow-hidden p-0">
+              <div className="relative h-64 sm:h-72 overflow-hidden">
+                <img
+                  src="/images/step-4-warehouse.jpg"
+                  alt="Automated industrial spare-parts warehouse with organized metallic shelving and distribution robotics"
+                  loading="lazy"
+                  className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
+                />
+                <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#111B30] via-[#111B30]/35 to-transparent" />
+                <span className="absolute top-4 left-4 rounded-full border border-[#875BFF]/45 bg-[#070B16]/80 backdrop-blur-md px-3 py-1 text-[11px] font-mono-tech text-[#B197FF]">
+                  FOR VERIFIED SUPPLIERS
+                </span>
+              </div>
+              <div className="p-6 space-y-3">
+                <h3 className="text-xl font-bold font-display text-[#F5F7FF]">
+                  Connect Your Warehouse &amp; Inventory Directly
+                </h3>
+                <p className="text-xs sm:text-sm text-[#9AA9C2] leading-relaxed">
+                  Manage warehouse shelves, mechanical stock levels, and fulfillment pipelines
+                  while your dedicated AI representative responds to routine buyer enquiries
+                  accurately.
+                </p>
+                <div className="pt-1">
+                  <Link
+                    to="/supplier"
+                    className="inline-flex items-center gap-2 text-xs font-semibold text-[#B197FF] hover:underline"
+                  >
+                    Open Supplier Command Center
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </Link>
+                </div>
+              </div>
+            </GlassCard>
+          </div>
+        </div>
+      </section>
+
+      {/* SECTION E2: SPARE PARTS SHOWCASE */}
+      <section id="spare-parts" className="py-20 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-12">
+          <div className="max-w-2xl">
+            <span className="text-xs font-mono-tech uppercase tracking-widest text-[#00D5FF]">
+              Industrial Spare-Parts Catalog
+            </span>
+            <h2 className="mt-3 text-3xl sm:text-4xl font-bold font-display text-[#F5F7FF]">
+              Precision Components Across Every Manufacturing Line
+            </h2>
+            <p className="mt-2.5 text-sm text-[#9AA9C2]">
+              Explore core mechanical, hydraulic, electrical, and rotating spare-part categories
+              supported across the PARTBRIDGE AI supplier network.
+            </p>
+          </div>
+          <Link
+            to="/buyer/agent"
+            className="inline-flex items-center gap-2 rounded-xl border border-[#397BFF]/40 bg-[#397BFF]/15 px-4 py-2.5 text-xs font-semibold text-[#F5F7FF] hover:bg-[#397BFF]/25 transition-colors self-start md:self-auto"
+          >
+            Submit Part Requirement
+            <ArrowRight className="w-3.5 h-3.5 text-[#00D5FF]" />
+          </Link>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
+          {sparePartsCategories.map((part, idx) => (
+            <motion.div
+              key={part.name}
+              initial={{ opacity: 0, y: 14 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true }}
+              transition={{ delay: idx * 0.05 }}
+            >
+              <GlassCard
+                tilt
+                glowColor="blue"
+                className="group h-full overflow-hidden p-0 flex flex-col justify-between"
+              >
+                <div className="relative aspect-[4/3] overflow-hidden bg-[#070B16]">
+                  <img
+                    src={part.image}
+                    alt={part.alt}
+                    loading="lazy"
+                    className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
+                  />
+                  <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#111B30] via-transparent to-transparent" />
+                  <span className="absolute bottom-3 left-3 rounded-lg border border-white/15 bg-[#070B16]/85 px-2.5 py-0.5 text-[10px] font-mono-tech text-[#00D5FF]">
+                    {part.sampleCode}
+                  </span>
+                </div>
+                <div className="p-4 space-y-2 flex-1 flex flex-col justify-between">
+                  <div>
+                    <h3 className="text-base font-bold font-display text-[#F5F7FF]">
+                      {part.name}
+                    </h3>
+                    <p className="text-xs text-[#9AA9C2] mt-0.5">{part.subtitle}</p>
+                  </div>
+                  <Link
+                    to={`/buyer/agent?q=${encodeURIComponent(part.sampleCode)}`}
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-[#00D5FF] hover:underline pt-2"
+                  >
+                    Request Quote
+                    <ArrowRight className="w-3 h-3" />
+                  </Link>
+                </div>
+              </GlassCard>
+            </motion.div>
+          ))}
         </div>
       </section>
 
       {/* SECTION F: HOW IT WORKS */}
-      <section id="how-it-works" className="py-20 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <section id="how-it-works" className="py-20 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 border-t border-white/10">
         <div className="text-center max-w-2xl mx-auto mb-14">
           <span className="text-xs font-mono-tech uppercase tracking-widest text-[#00D5FF]">
             End-to-End Autonomous Workflow
@@ -398,7 +603,7 @@ export const LandingPage: React.FC = () => {
           </h2>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
           {steps.map((step, idx) => {
             const Icon = step.icon;
             return (
@@ -409,20 +614,31 @@ export const LandingPage: React.FC = () => {
                 viewport={{ once: true }}
                 transition={{ delay: idx * 0.08 }}
               >
-                <GlassCard className="p-5 h-full flex flex-col justify-between">
+                <GlassCard className="group overflow-hidden p-0 h-full flex flex-col justify-between">
                   <div>
-                    <div className="flex items-center justify-between mb-4">
-                      <span className="font-mono-tech text-xs font-bold text-[#00D5FF]">
-                        STEP {step.num}
-                      </span>
-                      <div className="w-9 h-9 rounded-xl bg-[#397BFF]/15 border border-[#397BFF]/30 flex items-center justify-center text-[#397BFF]">
-                        <Icon className="w-4 h-4" />
+                    <div className="relative h-36 overflow-hidden bg-[#070B16]">
+                      <img
+                        src={step.image}
+                        alt={step.alt}
+                        loading="lazy"
+                        className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
+                      />
+                      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#111B30] via-[#111B30]/30 to-transparent" />
+                      <div className="absolute top-3 left-3 right-3 flex items-center justify-between">
+                        <span className="rounded-lg border border-[#00D5FF]/35 bg-[#070B16]/85 px-2 py-0.5 font-mono-tech text-[11px] font-bold text-[#00D5FF]">
+                          STEP {step.num}
+                        </span>
+                        <div className="w-8 h-8 rounded-lg bg-[#070B16]/85 border border-[#397BFF]/40 flex items-center justify-center text-[#397BFF]">
+                          <Icon className="w-4 h-4" />
+                        </div>
                       </div>
                     </div>
-                    <h3 className="text-sm font-bold text-[#F5F7FF] leading-snug">{step.title}</h3>
-                    <p className="mt-2 text-xs text-[#9AA9C2] leading-relaxed">{step.desc}</p>
+                    <div className="p-4">
+                      <h3 className="text-sm font-bold text-[#F5F7FF] leading-snug">{step.title}</h3>
+                      <p className="mt-2 text-xs text-[#9AA9C2] leading-relaxed">{step.desc}</p>
+                    </div>
                   </div>
-                  <div className="mt-4 h-1 rounded-full bg-gradient-to-r from-[#397BFF] to-[#00D5FF]/40" />
+                  <div className="mx-4 mb-4 h-1 rounded-full bg-gradient-to-r from-[#397BFF] to-[#00D5FF]/40" />
                 </GlassCard>
               </motion.div>
             );

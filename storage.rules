@@ -1,0 +1,45 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /tenants/{uid}/enquiry_uploads/{enquiryId}/{fileName} {
+      function activeBuyer() {
+        return request.auth != null
+          && request.auth.uid == uid
+          && firestore.get(
+            /databases/(default)/documents/users/$(uid)
+          ).data.status == 'active'
+          && firestore.get(
+            /databases/(default)/documents/users/$(uid)
+          ).data.role == 'buyer';
+      }
+
+      function validPendingSession() {
+        let session = firestore.get(
+          /databases/(default)/documents/tenants/$(uid)/enquiries/$(enquiryId)
+        ).data;
+        return session.buyerUid == uid
+          && session.status == 'awaiting_upload'
+          && request.time < session.expiresAt
+          && session.uploadFileName == fileName
+          && session.uploadPath == 'tenants/' + uid + '/enquiry_uploads/' + enquiryId + '/' + fileName
+          && session.contentType == request.resource.contentType;
+      }
+
+      function validImage() {
+        return request.resource.size > 0
+          && request.resource.size <= 10 * 1024 * 1024
+          && request.resource.contentType.matches('image/(jpeg|png|webp)')
+          && request.resource.metadata.ownerUid == uid
+          && request.resource.metadata.enquiryId == enquiryId;
+      }
+
+      allow create: if activeBuyer() && validPendingSession() && validImage();
+      allow read, update, delete: if false;
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

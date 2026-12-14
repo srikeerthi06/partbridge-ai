@@ -1,0 +1,2219 @@
+﻿PARTBRIDGE AI - FIREBASE INTEGRATION REVIEW
+
+========================================
+FILE: src/pages/LoginPage.tsx
+========================================
+import React, { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { motion } from 'framer-motion';
+import { Cpu, ArrowRight, Bot, Factory, ShieldCheck, Info } from 'lucide-react';
+import { UserRole } from '../types';
+import { useApp } from '../context/AppContext';
+import { GlassCard } from '../components/GlassCard';
+import { DEMO_BUYER_USER, DEMO_SUPPLIER_USER } from '../data/demoData';
+
+export const LoginPage: React.FC = () => {
+  const [role, setRole] = useState<UserRole>('buyer');
+  const [email, setEmail] = useState(DEMO_BUYER_USER.email);
+  const [password, setPassword] = useState('demo-pass-2026');
+  const { loginDemo } = useApp();
+  const navigate = useNavigate();
+
+  const handleRoleSwitch = (nextRole: UserRole) => {
+    setRole(nextRole);
+    setEmail(nextRole === 'buyer' ? DEMO_BUYER_USER.email : DEMO_SUPPLIER_USER.email);
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    loginDemo(role, { email });
+    navigate(role === 'buyer' ? '/buyer' : '/supplier');
+  };
+
+  return (
+    <div className="min-h-screen bg-[#070B16] bg-cyber-grid flex flex-col justify-center items-center p-4 relative overflow-hidden">
+      <div className="pointer-events-none absolute -top-28 left-1/3 w-96 h-96 rounded-full bg-[#397BFF]/20 blur-[120px]" />
+
+      <Link to="/" className="flex items-center gap-2.5 mb-8">
+        <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#397BFF] to-[#00D5FF] flex items-center justify-center shadow-[0_0_20px_rgba(0,213,255,0.4)]">
+          <Cpu className="w-5 h-5 text-white" />
+        </div>
+        <span className="font-display font-bold text-xl text-[#F5F7FF]">
+          PARTBRIDGE <span className="text-[#00D5FF]">AI</span>
+        </span>
+      </Link>
+
+      <motion.div
+        initial={{ opacity: 0, y: 16 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="w-full max-w-md"
+      >
+        <GlassCard glowColor={role === 'buyer' ? 'cyan' : 'violet'} className="p-7">
+          <div className="text-center mb-6">
+            <h1 className="text-2xl font-bold font-display text-[#F5F7FF]">
+              Sign In to Command Center
+            </h1>
+            <p className="text-xs text-[#9AA9C2] mt-1">
+              Select Buyer or Supplier portal to enter the interactive workspace
+            </p>
+          </div>
+
+          {/* Role Toggle */}
+          <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[#0C1324] border border-white/10 mb-6">
+            <button
+              type="button"
+              onClick={() => handleRoleSwitch('buyer')}
+              className={`flex items-center justify-center gap-2 rounded-lg py-2.5 text-xs font-semibold transition-all cursor-pointer ${
+                role === 'buyer'
+                  ? 'bg-[#397BFF] text-white shadow-[0_0_20px_rgba(57,123,255,0.4)]'
+                  : 'text-[#9AA9C2] hover:text-white'
+              }`}
+            >
+              <Bot className="w-4 h-4" />
+              Buyer Login
+            </button>
+            <button
+              type="button"
+              onClick={() => handleRoleSwitch('supplier')}
+              className={`flex items-center justify-center gap-2 rounded-lg py-2.5 text-xs font-semibold transition-all cursor-pointer ${
+                role === 'supplier'
+                  ? 'bg-[#875BFF] text-white shadow-[0_0_20px_rgba(135,91,255,0.4)]'
+                  : 'text-[#9AA9C2] hover:text-white'
+              }`}
+            >
+              <Factory className="w-4 h-4" />
+              Supplier Login
+            </button>
+          </div>
+
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div>
+              <label className="block text-xs font-medium text-[#9AA9C2] mb-1.5">
+                Work Email
+              </label>
+              <input
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="w-full rounded-xl border border-white/15 bg-[#0C1324] px-3.5 py-2.5 text-sm text-[#F5F7FF] focus:border-[#00D5FF] focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#9AA9C2] mb-1.5">
+                Password
+              </label>
+              <input
+                type="password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full rounded-xl border border-white/15 bg-[#0C1324] px-3.5 py-2.5 text-sm text-[#F5F7FF] focus:border-[#00D5FF] focus:outline-none"
+              />
+            </div>
+
+            <button
+              type="submit"
+              className="glow-button w-full inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#397BFF] to-[#00D5FF] py-3 text-sm font-semibold text-white cursor-pointer"
+            >
+              Enter {role === 'buyer' ? 'Buyer' : 'Supplier'} Dashboard
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </form>
+
+          <div className="mt-5 rounded-xl border border-[#FFB547]/30 bg-[#FFB547]/10 p-3 flex items-start gap-2.5 text-xs text-[#FFB547]">
+            <Info className="w-4 h-4 shrink-0 mt-0.5" />
+            <p>
+              <strong>Simulated Authentication:</strong> Demo credentials are prefilled and stored
+              only in browser localStorage. No external identity server is used.
+            </p>
+          </div>
+
+          <div className="mt-5 flex items-center justify-between text-xs text-[#9AA9C2]">
+            <span>New to PARTBRIDGE AI?</span>
+            <Link to={`/register?role=${role}`} className="text-[#00D5FF] font-semibold hover:underline">
+              Create Demo Account
+            </Link>
+          </div>
+        </GlassCard>
+
+        <div className="mt-4 flex items-center justify-center gap-2 text-[11px] text-[#9AA9C2]">
+          <ShieldCheck className="w-3.5 h-3.5 text-[#22C98A]" />
+          <span>Agent Security Gateway Demo Active</span>
+        </div>
+      </motion.div>
+    </div>
+  );
+};
+
+
+========================================
+FILE: src/pages/RegisterPage.tsx
+========================================
+import React, { useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { motion } from 'framer-motion';
+import { Cpu, Bot, Factory, ArrowRight, Info } from 'lucide-react';
+import { UserRole } from '../types';
+import { useApp } from '../context/AppContext';
+import { GlassCard } from '../components/GlassCard';
+
+export const RegisterPage: React.FC = () => {
+  const [params] = useSearchParams();
+  const initialRole: UserRole = params.get('role') === 'supplier' ? 'supplier' : 'buyer';
+
+  const [role, setRole] = useState<UserRole>(initialRole);
+  const [companyName, setCompanyName] = useState('');
+  const [contactPerson, setContactPerson] = useState('');
+  const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
+  const [industry, setIndustry] = useState('');
+  const [location, setLocation] = useState('');
+  const [productCategories, setProductCategories] = useState('Bearings, Pneumatics, Sensors');
+  const [password, setPassword] = useState('');
+
+  const { registerDemo } = useApp();
+  const navigate = useNavigate();
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    registerDemo(role, {
+      name: contactPerson || 'Demo Operator',
+      companyName:
+        companyName || (role === 'buyer' ? 'Precision Plant Demo' : 'Industrial Spares Co.'),
+      email: email || `${role}@partbridge.demo`,
+      phone: phone || '+91 98000 00000',
+      industry: industry || 'Industrial Manufacturing',
+      location: location || 'Pune, India',
+      productCategories:
+        role === 'supplier'
+          ? productCategories
+              .split(',')
+              .map((s) => s.trim())
+              .filter(Boolean)
+          : undefined,
+    });
+    navigate(role === 'buyer' ? '/buyer' : '/supplier');
+  };
+
+  return (
+    <div className="min-h-screen bg-[#070B16] bg-cyber-grid flex flex-col justify-center items-center py-10 px-4">
+      <Link to="/" className="flex items-center gap-2.5 mb-6">
+        <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#397BFF] to-[#00D5FF] flex items-center justify-center">
+          <Cpu className="w-5 h-5 text-white" />
+        </div>
+        <span className="font-display font-bold text-xl text-[#F5F7FF]">
+          PARTBRIDGE <span className="text-[#00D5FF]">AI</span>
+        </span>
+      </Link>
+
+      <motion.div
+        initial={{ opacity: 0, y: 16 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="w-full max-w-xl"
+      >
+        <GlassCard glowColor={role === 'buyer' ? 'cyan' : 'violet'} className="p-7">
+          <div className="text-center mb-6">
+            <h1 className="text-2xl font-bold font-display text-[#F5F7FF]">
+              Onboard to PARTBRIDGE AI
+            </h1>
+            <p className="text-xs text-[#9AA9C2] mt-1">
+              Provision a simulated Buyer or Supplier AI Agent workspace
+            </p>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[#0C1324] border border-white/10 mb-6">
+            <button
+              type="button"
+              onClick={() => setRole('buyer')}
+              className={`flex items-center justify-center gap-2 rounded-lg py-2.5 text-xs font-semibold transition-all cursor-pointer ${
+                role === 'buyer'
+                  ? 'bg-[#397BFF] text-white'
+                  : 'text-[#9AA9C2] hover:text-white'
+              }`}
+            >
+              <Bot className="w-4 h-4" />
+              Register as Buyer
+            </button>
+            <button
+              type="button"
+              onClick={() => setRole('supplier')}
+              className={`flex items-center justify-center gap-2 rounded-lg py-2.5 text-xs font-semibold transition-all cursor-pointer ${
+                role === 'supplier'
+                  ? 'bg-[#875BFF] text-white'
+                  : 'text-[#9AA9C2] hover:text-white'
+              }`}
+            >
+              <Factory className="w-4 h-4" />
+              Register as Supplier
+            </button>
+          </div>
+
+          <form onSubmit={handleSubmit} className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-medium text-[#9AA9C2] mb-1">
+                {role === 'buyer' ? 'Factory / Company Name' : 'Supplier Company Name'}
+              </label>
+              <input
+                type="text"
+                required
+                value={companyName}
+                onChange={(e) => setCompanyName(e.target.value)}
+                placeholder={
+                  role === 'buyer' ? 'e.g. Apex Precision Manufacturing' : 'e.g. Bharat Industrial Spares'
+                }
+                className="w-full rounded-xl border border-white/15 bg-[#0C1324] px-3.5 py-2.5 text-sm text-[#F5F7FF] focus:border-[#00D5FF] focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#9AA9C2] mb-1">
+                Contact Person
+              </label>
+              <input
+                type="text"
+                required
+                value={contactPerson}
+                onChange={(e) => setContactPerson(e.target.value)}
+                placeholder="Full name"
+                className="w-full rounded-xl border border-white/15 bg-[#0C1324] px-3.5 py-2.5 text-sm text-[#F5F7FF] focus:border-[#00D5FF] focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#9AA9C2] mb-1">Email</label>
+              <input
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="ops@company.com"
+                className="w-full rounded-xl border border-white/15 bg-[#0C1324] px-3.5 py-2.5 text-sm text-[#F5F7FF] focus:border-[#00D5FF] focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#9AA9C2] mb-1">Phone</label>
+              <input
+                type="tel"
+                required
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="+91 98xxx xxxxx"
+                className="w-full rounded-xl border border-white/15 bg-[#0C1324] px-3.5 py-2.5 text-sm text-[#F5F7FF] focus:border-[#00D5FF] focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#9AA9C2] mb-1">
+                {role === 'buyer' ? 'Industry' : 'Industry Category'}
+              </label>
+              <input
+                type="text"
+                required
+                value={industry}
+                onChange={(e) => setIndustry(e.target.value)}
+                placeholder="e.g. Automotive / Automation"
+                className="w-full rounded-xl border border-white/15 bg-[#0C1324] px-3.5 py-2.5 text-sm text-[#F5F7FF] focus:border-[#00D5FF] focus:outline-none"
+              />
+            </div>
+
+            <div className={role === 'supplier' ? 'sm:col-span-2' : 'sm:col-span-2'}>
+              <label className="block text-xs font-medium text-[#9AA9C2] mb-1">
+                {role === 'buyer' ? 'Plant Location' : 'Business Address'}
+              </label>
+              <input
+                type="text"
+                required
+                value={location}
+                onChange={(e) => setLocation(e.target.value)}
+                placeholder={
+                  role === 'buyer' ? 'City, State' : 'Industrial Estate, Plot No., City'
+                }
+                className="w-full rounded-xl border border-white/15 bg-[#0C1324] px-3.5 py-2.5 text-sm text-[#F5F7FF] focus:border-[#00D5FF] focus:outline-none"
+              />
+            </div>
+
+            {role === 'supplier' && (
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-medium text-[#9AA9C2] mb-1">
+                  Product Categories (comma separated)
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={productCategories}
+                  onChange={(e) => setProductCategories(e.target.value)}
+                  className="w-full rounded-xl border border-white/15 bg-[#0C1324] px-3.5 py-2.5 text-sm text-[#F5F7FF] focus:border-[#00D5FF] focus:outline-none"
+                />
+              </div>
+            )}
+
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-medium text-[#9AA9C2] mb-1">Password</label>
+              <input
+                type="password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Create demo password"
+                className="w-full rounded-xl border border-white/15 bg-[#0C1324] px-3.5 py-2.5 text-sm text-[#F5F7FF] focus:border-[#00D5FF] focus:outline-none"
+              />
+            </div>
+
+            <div className="sm:col-span-2 pt-2">
+              <button
+                type="submit"
+                className="glow-button w-full inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#397BFF] to-[#00D5FF] py-3 text-sm font-semibold text-white cursor-pointer"
+              >
+                Create {role === 'buyer' ? 'Buyer' : 'Supplier'} Demo Account
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+          </form>
+
+          <div className="mt-5 rounded-xl border border-[#FFB547]/30 bg-[#FFB547]/10 p-3 flex items-start gap-2.5 text-xs text-[#FFB547]">
+            <Info className="w-4 h-4 shrink-0 mt-0.5" />
+            <p>
+              <strong>Demo Onboarding Limitation:</strong> Registration simulates account creation
+              locally in your browser and redirects directly to the corresponding dashboard.
+            </p>
+          </div>
+
+          <div className="mt-4 flex items-center justify-between text-xs text-[#9AA9C2]">
+            <span>Already registered?</span>
+            <Link to="/login" className="text-[#00D5FF] font-semibold hover:underline">
+              Sign in here
+            </Link>
+          </div>
+        </GlassCard>
+      </motion.div>
+    </div>
+  );
+};
+
+
+========================================
+FILE: src/context/AppContext.tsx
+========================================
+import React, { createContext, useContext, useEffect, useState } from 'react';
+import {
+  ActivityItem,
+  DemoUser,
+  EnquiryItem,
+  InventoryItem,
+  NotificationItem,
+  OrderItem,
+  OrderStatus,
+  QuotationItem,
+  SecurityEvent,
+  SupplierAgentConfig,
+  SupplierAgentProfile,
+  SupplierResponseItem,
+  UserRole,
+} from '../types';
+import {
+  DEMO_BUYER_USER,
+  DEMO_SUPPLIER_USER,
+  INITIAL_ACTIVITIES,
+  INITIAL_AGENT_CONFIG,
+  INITIAL_ENQUIRIES,
+  INITIAL_INVENTORY,
+  INITIAL_NOTIFICATIONS,
+  INITIAL_ORDERS,
+  INITIAL_QUOTATIONS,
+  INITIAL_SECURITY_EVENTS,
+  INITIAL_SUPPLIER_AGENTS,
+  INITIAL_SUPPLIER_RESPONSES,
+} from '../data/demoData';
+
+const STORAGE_KEY = 'partbridge_ai_demo_state_v1';
+
+interface PersistedState {
+  user: DemoUser | null;
+  inventory: InventoryItem[];
+  enquiries: EnquiryItem[];
+  responses: SupplierResponseItem[];
+  quotations: QuotationItem[];
+  orders: OrderItem[];
+  securityEvents: SecurityEvent[];
+  supplierAgents: SupplierAgentProfile[];
+  activities: ActivityItem[];
+  agentConfig: SupplierAgentConfig;
+  notifications: NotificationItem[];
+  reducedMotionOverride: boolean;
+}
+
+interface AppContextValue extends PersistedState {
+  loginDemo: (role: UserRole, customUser?: Partial<DemoUser>) => void;
+  registerDemo: (role: UserRole, details: Omit<DemoUser, 'id' | 'role' | 'isSimulatedAuth'>) => void;
+  logout: () => void;
+  switchDemoRole: (role: UserRole) => void;
+  addInventoryItem: (item: Omit<InventoryItem, 'id' | 'lastUpdated' | 'supplierId' | 'supplierName'>) => void;
+  updateInventoryItem: (id: string, updates: Partial<InventoryItem>) => void;
+  deleteInventoryItem: (id: string) => void;
+  importInventoryBatch: (items: Omit<InventoryItem, 'id' | 'lastUpdated' | 'supplierId' | 'supplierName'>[]) => void;
+  submitBuyerEnquiry: (payload: {
+    partQuery: string;
+    partNumber: string;
+    quantity: number;
+    specifications: string;
+    imageAttachmentName?: string;
+  }) => EnquiryItem;
+  submitBuyerRequirement: (payload: {
+    modelNumber: string;
+    description: string;
+    photoName: string;
+  }) => EnquiryItem;
+  requestQuotationFromResponse: (response: SupplierResponseItem) => QuotationItem;
+  submitSupplierQuotation: (quotationId: string, unitPrice: number) => void;
+  acceptQuotationCreateOrder: (quotation: QuotationItem) => OrderItem;
+  updateOrderStatus: (orderId: string, status: OrderStatus) => void;
+  approveIncomingEnquiry: (enquiryId: string) => void;
+  escalateEnquiryToHuman: (enquiryId: string) => void;
+  saveAgentConfig: (config: SupplierAgentConfig) => void;
+  updateAgentSecurityStatus: (
+    agentId: string,
+    status: SupplierAgentProfile['status'],
+    reason: string
+  ) => void;
+  reviewSecurityEvent: (eventId: string, status: SecurityEvent['status']) => void;
+  appendSecurityEvent: (event: Omit<SecurityEvent, 'id' | 'timestamp'>) => void;
+  appendActivity: (activity: Omit<ActivityItem, 'id' | 'timestamp' | 'isSimulated'>) => void;
+  markAllNotificationsRead: () => void;
+  setReducedMotionOverride: (val: boolean) => void;
+  resetDemoState: () => void;
+}
+
+const defaultState: PersistedState = {
+  user: null,
+  inventory: INITIAL_INVENTORY,
+  enquiries: INITIAL_ENQUIRIES,
+  responses: INITIAL_SUPPLIER_RESPONSES,
+  quotations: INITIAL_QUOTATIONS,
+  orders: INITIAL_ORDERS,
+  securityEvents: INITIAL_SECURITY_EVENTS,
+  supplierAgents: INITIAL_SUPPLIER_AGENTS,
+  activities: INITIAL_ACTIVITIES,
+  agentConfig: INITIAL_AGENT_CONFIG,
+  notifications: INITIAL_NOTIFICATIONS,
+  reducedMotionOverride: false,
+};
+
+const nowTimeString = () => {
+  const d = new Date();
+  return d.toLocaleTimeString('en-IN', { hour12: false }) + ' IST';
+};
+
+const nowDateTimeString = () => {
+  const d = new Date();
+  return `${d.toISOString().slice(0, 10)} ${d.toLocaleTimeString('en-IN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  })} IST`;
+};
+
+const AppContext = createContext<AppContextValue | undefined>(undefined);
+
+export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [state, setState] = useState<PersistedState>(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<PersistedState>;
+        return { ...defaultState, ...parsed };
+      }
+    } catch {
+      // Fallback safely to default state
+    }
+    return defaultState;
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      // Ignore storage quota issues in demo
+    }
+  }, [state]);
+
+  useEffect(() => {
+    if (state.reducedMotionOverride) {
+      document.documentElement.classList.add('reduced-motion');
+    } else {
+      document.documentElement.classList.remove('reduced-motion');
+    }
+  }, [state.reducedMotionOverride]);
+
+  const loginDemo = (role: UserRole, customUser?: Partial<DemoUser>) => {
+    const base = role === 'buyer' ? DEMO_BUYER_USER : DEMO_SUPPLIER_USER;
+    setState((prev) => ({
+      ...prev,
+      user: { ...base, ...customUser, role, isSimulatedAuth: true },
+    }));
+  };
+
+  const registerDemo = (
+    role: UserRole,
+    details: Omit<DemoUser, 'id' | 'role' | 'isSimulatedAuth'>
+  ) => {
+    const newUser: DemoUser = {
+      ...details,
+      id: `${role}-${Date.now().toString().slice(-4)}`,
+      role,
+      isSimulatedAuth: true,
+    };
+    setState((prev) => ({
+      ...prev,
+      user: newUser,
+      notifications: [
+        {
+          id: `notif-${Date.now()}`,
+          title: `Welcome, ${details.companyName}`,
+          description: `Simulated ${role} onboarding complete. Demo environment active.`,
+          time: 'Just now',
+          read: false,
+          type: 'agent',
+        },
+        ...prev.notifications,
+      ],
+    }));
+  };
+
+  const logout = () => {
+    setState((prev) => ({ ...prev, user: null }));
+  };
+
+  const switchDemoRole = (role: UserRole) => {
+    const base = role === 'buyer' ? DEMO_BUYER_USER : DEMO_SUPPLIER_USER;
+    setState((prev) => ({ ...prev, user: base }));
+  };
+
+  const addInventoryItem = (
+    item: Omit<InventoryItem, 'id' | 'lastUpdated' | 'supplierId' | 'supplierName'>
+  ) => {
+    const newItem: InventoryItem = {
+      ...item,
+      id: `inv-${Date.now().toString().slice(-5)}`,
+      supplierId: 'sup-01',
+      supplierName: state.user?.role === 'supplier' ? state.user.companyName : DEMO_SUPPLIER_USER.companyName,
+      lastUpdated: nowDateTimeString(),
+    };
+    setState((prev) => ({
+      ...prev,
+      inventory: [newItem, ...prev.inventory],
+      activities: [
+        {
+          id: `act-${Date.now()}`,
+          actor: 'Supplier AI',
+          message: `Indexed demo catalogue entry ${newItem.partNumber} (${newItem.availableQuantity} units).`,
+          timestamp: nowTimeString(),
+          level: 'info',
+          isSimulated: true,
+        },
+        ...prev.activities,
+      ],
+    }));
+  };
+
+  const updateInventoryItem = (id: string, updates: Partial<InventoryItem>) => {
+    setState((prev) => ({
+      ...prev,
+      inventory: prev.inventory.map((item) =>
+        item.id === id
+          ? {
+              ...item,
+              ...updates,
+              lastUpdated: nowDateTimeString(),
+              freshnessStatus: updates.freshnessStatus ?? 'Recent Demo Snapshot',
+            }
+          : item
+      ),
+    }));
+  };
+
+  const deleteInventoryItem = (id: string) => {
+    setState((prev) => ({
+      ...prev,
+      inventory: prev.inventory.filter((item) => item.id !== id),
+    }));
+  };
+
+  const importInventoryBatch = (
+    items: Omit<InventoryItem, 'id' | 'lastUpdated' | 'supplierId' | 'supplierName'>[]
+  ) => {
+    const timestamp = nowDateTimeString();
+    const mapped: InventoryItem[] = items.map((item, idx) => ({
+      ...item,
+      id: `inv-${Date.now()}-${idx}`,
+      supplierId: 'sup-01',
+      supplierName: state.user?.role === 'supplier' ? state.user.companyName : DEMO_SUPPLIER_USER.companyName,
+      lastUpdated: timestamp,
+      freshnessStatus: 'Manual Upload',
+    }));
+    setState((prev) => ({
+      ...prev,
+      inventory: [...mapped, ...prev.inventory],
+      notifications: [
+        {
+          id: `notif-${Date.now()}`,
+          title: `Imported ${mapped.length} Inventory Records`,
+          description: 'Uploaded snapshot stored locally in browser demo state.',
+          time: 'Just now',
+          read: false,
+          type: 'inventory',
+        },
+        ...prev.notifications,
+      ],
+    }));
+  };
+
+  const submitBuyerEnquiry: AppContextValue['submitBuyerEnquiry'] = ({
+    partQuery,
+    partNumber,
+    quantity,
+    specifications,
+    imageAttachmentName,
+  }) => {
+    const enqId = `ENQ-${Math.floor(2050 + Math.random() * 899)}`;
+    const normalizedCode = (partNumber || partQuery.split(' ').slice(0, 2).join('-')).toUpperCase();
+    const buyerCompany =
+      state.user?.role === 'buyer' ? state.user.companyName : DEMO_BUYER_USER.companyName;
+
+    // Match against local demo inventory or synthesize deterministic responses
+    const matchingInventory = state.inventory.find(
+      (i) =>
+        i.partNumber.toLowerCase().includes(normalizedCode.toLowerCase()) ||
+        partQuery.toLowerCase().includes(i.partNumber.toLowerCase()) ||
+        partQuery.toLowerCase().includes(i.brand.toLowerCase())
+    );
+
+    const basePrice = matchingInventory?.unitPrice ?? 1250;
+    const matchedPartName = matchingInventory?.productName ?? partQuery;
+    const matchedPartNo = matchingInventory?.partNumber ?? normalizedCode;
+
+    const generatedResponses: SupplierResponseItem[] = [
+      {
+        id: `resp-${Date.now()}-1`,
+        enquiryId: enqId,
+        supplierId: 'sup-01',
+        supplierName: 'Bharat Industrial Bearings & Drives',
+        agentId: 'SUP-AGT-101',
+        partNumber: matchedPartNo,
+        partName: matchedPartName,
+        availableQuantity: matchingInventory ? matchingInventory.availableQuantity : quantity + 5,
+        requestedQuantity: quantity,
+        unitPrice: basePrice,
+        estimatedDelivery: '1â€“2 Days (Demo Estimate)',
+        compatibilityStatus: matchingInventory
+          ? 'Exact Part Match (Demo)'
+          : 'Unverified Compatibility',
+        responseTime: '1.1s',
+        verificationStatus: matchingInventory
+          ? 'Demo Inventory Verified'
+          : 'Pending Supplier Confirmation',
+        notes: matchingInventory
+          ? `Matched local demo catalogue (${matchingInventory.availableQuantity} in snapshot).`
+          : 'Simulated supplier agent response pending specification verification.',
+      },
+      {
+        id: `resp-${Date.now()}-2`,
+        enquiryId: enqId,
+        supplierId: 'sup-02',
+        supplierName: 'PrecisionTech Motion Systems',
+        agentId: 'SUP-AGT-102',
+        partNumber: matchedPartNo,
+        partName: matchedPartName,
+        availableQuantity: quantity + 15,
+        requestedQuantity: quantity,
+        unitPrice: Math.round(basePrice * 0.96),
+        estimatedDelivery: '24 Hours (Demo Estimate)',
+        compatibilityStatus: 'Exact Part Match (Demo)',
+        responseTime: '0.9s',
+        verificationStatus: 'Demo Inventory Verified',
+        notes: 'Competitive simulated offer from Pune hub.',
+      },
+      {
+        id: `resp-${Date.now()}-3`,
+        enquiryId: enqId,
+        supplierId: 'sup-03',
+        supplierName: 'Deccan Engineering Spares Co.',
+        agentId: 'SUP-AGT-103',
+        partNumber: matchedPartNo,
+        partName: matchedPartName,
+        availableQuantity: Math.max(2, Math.floor(quantity * 0.45)),
+        requestedQuantity: quantity,
+        unitPrice: Math.round(basePrice * 1.04),
+        estimatedDelivery: '3 Days (Demo Estimate)',
+        compatibilityStatus: 'Partial Stock / Alternative Review',
+        responseTime: '1.7s',
+        verificationStatus: 'Escalated to Human',
+        notes: 'Partial demo stock available; escalated remainder to sales engineer.',
+      },
+    ];
+
+    const newEnquiry: EnquiryItem = {
+      id: enqId,
+      partQuery,
+      partNumber: matchedPartNo,
+      quantity,
+      specifications: specifications || 'Standard industrial spec',
+      buyerCompany,
+      status: 'Responses Received',
+      responsesCount: generatedResponses.length,
+      createdAt: nowDateTimeString(),
+      imageAttachmentName,
+    };
+
+    const ts = nowTimeString();
+    const newActivities: ActivityItem[] = [
+      {
+        id: `act-${Date.now()}-4`,
+        actor: 'Buyer AI',
+        message: `Compared ${generatedResponses.length} simulated supplier responses for ${matchedPartNo}.`,
+        timestamp: ts,
+        level: 'success',
+        isSimulated: true,
+      },
+      {
+        id: `act-${Date.now()}-3`,
+        actor: 'Supplier AI',
+        message: `SUP-AGT-101 & SUP-AGT-102 checked isolated demo inventories for ${quantity}x ${matchedPartNo}.`,
+        timestamp: ts,
+        level: 'info',
+        isSimulated: true,
+      },
+      {
+        id: `act-${Date.now()}-2`,
+        actor: 'Security Gateway',
+        message: `Validated enquiry ${enqId} schema and authenticated buyer agent session.`,
+        timestamp: ts,
+        level: 'success',
+        isSimulated: true,
+      },
+      {
+        id: `act-${Date.now()}-1`,
+        actor: 'Buyer AI',
+        message: `Parsed requirement "${partQuery}" (${quantity} units)${imageAttachmentName ? ` + attachment ${imageAttachmentName}` : ''}.`,
+        timestamp: ts,
+        level: 'info',
+        isSimulated: true,
+      },
+    ];
+
+    setState((prev) => ({
+      ...prev,
+      enquiries: [newEnquiry, ...prev.enquiries],
+      responses: [...generatedResponses, ...prev.responses],
+      activities: [...newActivities, ...prev.activities],
+      securityEvents: [
+        {
+          id: `SEC-${Math.floor(782 + Math.random() * 200)}`,
+          timestamp: ts,
+          agentId: 'BUY-AGT-001',
+          agentRole: 'Buyer Agent',
+          eventType: `Authorized RFQ broadcast (${enqId}) to ${generatedResponses.length} supplier agents`,
+          riskLevel: 'Low',
+          actionTaken: 'Allowed',
+          status: 'Resolved',
+          details: `Verified payload for ${matchedPartNo} qty ${quantity}.`,
+        },
+        ...prev.securityEvents,
+      ],
+    }));
+
+    return newEnquiry;
+  };
+
+  const submitBuyerRequirement: AppContextValue['submitBuyerRequirement'] = ({
+    modelNumber,
+    description,
+    photoName,
+  }) => {
+    const enqId = `ENQ-${Math.floor(2050 + Math.random() * 899)}`;
+    const buyerCompany =
+      state.user?.role === 'buyer' ? state.user.companyName : DEMO_BUYER_USER.companyName;
+
+    const newEnquiry: EnquiryItem = {
+      id: enqId,
+      partQuery: description.trim(),
+      partNumber: modelNumber.trim().toUpperCase(),
+      quantity: 1,
+      specifications: description.trim(),
+      buyerCompany,
+      status: 'Processing',
+      responsesCount: 0,
+      createdAt: nowDateTimeString(),
+      imageAttachmentName: photoName,
+    };
+
+    setState((prev) => ({
+      ...prev,
+      enquiries: [newEnquiry, ...prev.enquiries],
+    }));
+
+    return newEnquiry;
+  };
+
+  const requestQuotationFromResponse = (response: SupplierResponseItem): QuotationItem => {
+    const newQuote: QuotationItem = {
+      id: `QT-${Math.floor(9013 + Math.random() * 900)}`,
+      enquiryId: response.enquiryId,
+      partNumber: response.partNumber,
+      partName: response.partName,
+      quantity: response.requestedQuantity,
+      unitPrice: response.unitPrice,
+      totalPrice: response.unitPrice * response.requestedQuantity,
+      supplierId: response.supplierId,
+      supplierName: response.supplierName,
+      buyerCompany:
+        state.user?.role === 'buyer' ? state.user.companyName : DEMO_BUYER_USER.companyName,
+      deliveryEstimate: response.estimatedDelivery,
+      validityDate: '2026-12-28',
+      status: 'Submitted',
+      createdAt: nowDateTimeString(),
+    };
+
+    setState((prev) => ({
+      ...prev,
+      quotations: [newQuote, ...prev.quotations],
+      enquiries: prev.enquiries.map((e) =>
+        e.id === response.enquiryId ? { ...e, status: 'Quotation Requested' } : e
+      ),
+      activities: [
+        {
+          id: `act-${Date.now()}`,
+          actor: 'Buyer AI',
+          message: `Generated simulated quotation ${newQuote.id} with ${response.supplierName}.`,
+          timestamp: nowTimeString(),
+          level: 'info',
+          isSimulated: true,
+        },
+        ...prev.activities,
+      ],
+    }));
+
+    return newQuote;
+  };
+
+  const submitSupplierQuotation = (quotationId: string, unitPrice: number) => {
+    setState((prev) => ({
+      ...prev,
+      quotations: prev.quotations.map((q) =>
+        q.id === quotationId
+          ? { ...q, unitPrice, totalPrice: unitPrice * q.quantity, status: 'Submitted' }
+          : q
+      ),
+    }));
+  };
+
+  const acceptQuotationCreateOrder = (quotation: QuotationItem): OrderItem => {
+    const newOrder: OrderItem = {
+      id: `ORD-${Math.floor(5505 + Math.random() * 400)}`,
+      quotationId: quotation.id,
+      partNumber: quotation.partNumber,
+      partName: quotation.partName,
+      quantity: quotation.quantity,
+      totalAmount: quotation.totalPrice,
+      supplierName: quotation.supplierName,
+      buyerCompany: quotation.buyerCompany,
+      status: 'Awaiting approval',
+      updatedAt: nowDateTimeString(),
+      isSimulated: true,
+    };
+
+    setState((prev) => ({
+      ...prev,
+      quotations: prev.quotations.map((q) =>
+        q.id === quotation.id ? { ...q, status: 'Accepted' } : q
+      ),
+      orders: [newOrder, ...prev.orders],
+      activities: [
+        {
+          id: `act-${Date.now()}`,
+          actor: 'Security Gateway',
+          message: `Simulated PO ${newOrder.id} created in "Awaiting approval" (human sign-off required).`,
+          timestamp: nowTimeString(),
+          level: 'warning',
+          isSimulated: true,
+        },
+        ...prev.activities,
+      ],
+    }));
+
+    return newOrder;
+  };
+
+  const updateOrderStatus = (orderId: string, status: OrderStatus) => {
+    setState((prev) => ({
+      ...prev,
+      orders: prev.orders.map((o) =>
+        o.id === orderId ? { ...o, status, updatedAt: nowDateTimeString() } : o
+      ),
+    }));
+  };
+
+  const approveIncomingEnquiry = (enquiryId: string) => {
+    setState((prev) => ({
+      ...prev,
+      enquiries: prev.enquiries.map((e) =>
+        e.id === enquiryId ? { ...e, status: 'Completed' } : e
+      ),
+      activities: [
+        {
+          id: `act-${Date.now()}`,
+          actor: 'Supplier AI',
+          message: `Approved automated demo response for ${enquiryId}.`,
+          timestamp: nowTimeString(),
+          level: 'success',
+          isSimulated: true,
+        },
+        ...prev.activities,
+      ],
+    }));
+  };
+
+  const escalateEnquiryToHuman = (enquiryId: string) => {
+    setState((prev) => ({
+      ...prev,
+      enquiries: prev.enquiries.map((e) =>
+        e.id === enquiryId ? { ...e, status: 'Escalated to Human' } : e
+      ),
+      activities: [
+        {
+          id: `act-${Date.now()}`,
+          actor: 'Supplier AI',
+          message: `Escalated ${enquiryId} to human sales engineer for special review.`,
+          timestamp: nowTimeString(),
+          level: 'warning',
+          isSimulated: true,
+        },
+        ...prev.activities,
+      ],
+    }));
+  };
+
+  const saveAgentConfig = (config: SupplierAgentConfig) => {
+    setState((prev) => ({
+      ...prev,
+      agentConfig: config,
+      activities: [
+        {
+          id: `act-${Date.now()}`,
+          actor: 'Supplier AI',
+          message: `Saved agent policy & guardrails for "${config.agentName}".`,
+          timestamp: nowTimeString(),
+          level: 'success',
+          isSimulated: true,
+        },
+        ...prev.activities,
+      ],
+    }));
+  };
+
+  const updateAgentSecurityStatus = (
+    agentId: string,
+    status: SupplierAgentProfile['status'],
+    reason: string
+  ) => {
+    const ts = nowTimeString();
+    setState((prev) => ({
+      ...prev,
+      supplierAgents: prev.supplierAgents.map((a) =>
+        a.agentId === agentId ? { ...a, status } : a
+      ),
+      securityEvents: [
+        {
+          id: `SEC-${Math.floor(800 + Math.random() * 199)}`,
+          timestamp: ts,
+          agentId,
+          agentRole: 'Supplier Agent',
+          eventType: `Demo admin action: Agent status set to ${status.toUpperCase()}`,
+          riskLevel: status === 'online' ? 'Low' : 'High',
+          actionTaken: status === 'online' ? 'Allowed' : 'Blocked',
+          status: status === 'online' ? 'Resolved' : 'Blocked',
+          details: reason,
+        },
+        ...prev.securityEvents,
+      ],
+    }));
+  };
+
+  const reviewSecurityEvent = (eventId: string, status: SecurityEvent['status']) => {
+    setState((prev) => ({
+      ...prev,
+      securityEvents: prev.securityEvents.map((ev) =>
+        ev.id === eventId ? { ...ev, status } : ev
+      ),
+    }));
+  };
+
+  const appendSecurityEvent = (event: Omit<SecurityEvent, 'id' | 'timestamp'>) => {
+    setState((prev) => ({
+      ...prev,
+      securityEvents: [
+        {
+          ...event,
+          id: `SEC-${Math.floor(800 + Math.random() * 199)}`,
+          timestamp: nowTimeString(),
+        },
+        ...prev.securityEvents,
+      ],
+    }));
+  };
+
+  const appendActivity = (activity: Omit<ActivityItem, 'id' | 'timestamp' | 'isSimulated'>) => {
+    setState((prev) => ({
+      ...prev,
+      activities: [
+        {
+          ...activity,
+          id: `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          timestamp: nowTimeString(),
+          isSimulated: true,
+        },
+        ...prev.activities,
+      ],
+    }));
+  };
+
+  const markAllNotificationsRead = () => {
+    setState((prev) => ({
+      ...prev,
+      notifications: prev.notifications.map((n) => ({ ...n, read: true })),
+    }));
+  };
+
+  const setReducedMotionOverride = (val: boolean) => {
+    setState((prev) => ({ ...prev, reducedMotionOverride: val }));
+  };
+
+  const resetDemoState = () => {
+    localStorage.removeItem(STORAGE_KEY);
+    setState(defaultState);
+  };
+
+  return (
+    <AppContext.Provider
+      value={{
+        ...state,
+        loginDemo,
+        registerDemo,
+        logout,
+        switchDemoRole,
+        addInventoryItem,
+        updateInventoryItem,
+        deleteInventoryItem,
+        importInventoryBatch,
+        submitBuyerEnquiry,
+        submitBuyerRequirement,
+        requestQuotationFromResponse,
+        submitSupplierQuotation,
+        acceptQuotationCreateOrder,
+        updateOrderStatus,
+        approveIncomingEnquiry,
+        escalateEnquiryToHuman,
+        saveAgentConfig,
+        updateAgentSecurityStatus,
+        reviewSecurityEvent,
+        appendSecurityEvent,
+        appendActivity,
+        markAllNotificationsRead,
+        setReducedMotionOverride,
+        resetDemoState,
+      }}
+    >
+      {children}
+    </AppContext.Provider>
+  );
+};
+
+export const useApp = () => {
+  const ctx = useContext(AppContext);
+  if (!ctx) throw new Error('useApp must be used inside AppProvider');
+  return ctx;
+};
+
+
+========================================
+FILE: src/App.tsx
+========================================
+import React from 'react';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { AppProvider } from './context/AppContext';
+import { LandingPage } from './pages/LandingPage';
+import { LoginPage } from './pages/LoginPage';
+import { RegisterPage } from './pages/RegisterPage';
+import { BuyerDashboard } from './pages/BuyerDashboard';
+import { BuyerAgentPage } from './pages/BuyerAgentPage';
+import { SupplierDashboard } from './pages/SupplierDashboard';
+import { SupplierAgentPage } from './pages/SupplierAgentPage';
+import { InventoryPage } from './pages/InventoryPage';
+import { EnquiriesPage } from './pages/EnquiriesPage';
+import { QuotationsPage } from './pages/QuotationsPage';
+import { SecurityDashboard } from './pages/SecurityDashboard';
+import { AgentPlayground } from './pages/AgentPlayground';
+import { SettingsPage } from './pages/SettingsPage';
+
+export function App() {
+  return (
+    <AppProvider>
+      <BrowserRouter>
+        <Routes>
+          <Route path="/" element={<LandingPage />} />
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/register" element={<RegisterPage />} />
+
+          {/* Buyer Routes */}
+          <Route path="/buyer" element={<BuyerDashboard />} />
+          <Route path="/buyer/agent" element={<BuyerAgentPage />} />
+          <Route path="/buyer/enquiries" element={<EnquiriesPage role="buyer" view="enquiries" />} />
+          <Route path="/buyer/suppliers" element={<EnquiriesPage role="buyer" view="network" />} />
+          <Route path="/buyer/network" element={<Navigate to="/buyer/suppliers" replace />} />
+          <Route
+            path="/buyer/quotations"
+            element={<QuotationsPage key="buyer-quotations" role="buyer" defaultTab="quotations" />}
+          />
+          <Route
+            path="/buyer/orders"
+            element={<QuotationsPage key="buyer-orders" role="buyer" defaultTab="orders" />}
+          />
+          <Route path="/buyer/activity" element={<Navigate to="/buyer" replace />} />
+
+          {/* Supplier Routes */}
+          <Route path="/supplier" element={<SupplierDashboard />} />
+          <Route path="/supplier/agent" element={<SupplierAgentPage />} />
+          <Route path="/supplier/inventory" element={<InventoryPage />} />
+          <Route path="/supplier/catalogue" element={<InventoryPage />} />
+          <Route path="/supplier/enquiries" element={<EnquiriesPage role="supplier" view="enquiries" />} />
+          <Route path="/supplier/quotations" element={<QuotationsPage role="supplier" defaultTab="quotations" />} />
+          <Route path="/supplier/orders" element={<QuotationsPage role="supplier" defaultTab="orders" />} />
+          <Route
+            path="/supplier/conversations"
+            element={<EnquiriesPage role="supplier" view="conversations" />}
+          />
+
+          {/* Shared Command Centers */}
+          <Route path="/security" element={<SecurityDashboard />} />
+          <Route path="/playground" element={<AgentPlayground />} />
+          <Route path="/settings" element={<SettingsPage />} />
+
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </BrowserRouter>
+    </AppProvider>
+  );
+}
+
+export default App;
+
+
+========================================
+FILE: src/types/index.ts
+========================================
+export type UserRole = 'buyer' | 'supplier';
+
+export interface DemoUser {
+  id: string;
+  role: UserRole;
+  name: string;
+  companyName: string;
+  email: string;
+  phone: string;
+  industry: string;
+  location: string;
+  productCategories?: string[];
+  isSimulatedAuth: true;
+}
+
+export type AgentStatusStage =
+  | 'Listening'
+  | 'Understanding'
+  | 'Searching'
+  | 'Contacting suppliers'
+  | 'Comparing responses'
+  | 'Completed';
+
+export interface InventoryItem {
+  id: string;
+  supplierId: string;
+  supplierName: string;
+  productName: string;
+  partNumber: string;
+  brand: string;
+  category: string;
+  description: string;
+  specifications: string;
+  availableQuantity: number;
+  unitPrice: number;
+  currency: string;
+  minOrderQty: number;
+  deliveryInfo: string;
+  lastUpdated: string;
+  freshnessStatus: 'Recent Demo Snapshot' | 'Needs Review' | 'Manual Upload';
+}
+
+export interface SupplierAgentProfile {
+  id: string;
+  agentId: string;
+  agentName: string;
+  companyName: string;
+  location: string;
+  specialties: string[];
+  status: 'online' | 'busy' | 'suspended' | 'revoked';
+  responseTimeSec: number;
+  automaticRate: number;
+  verifiedSupplierBadge: boolean;
+  reliabilityScore: number;
+}
+
+export interface SupplierResponseItem {
+  id: string;
+  enquiryId: string;
+  supplierId: string;
+  supplierName: string;
+  agentId: string;
+  partNumber: string;
+  partName: string;
+  availableQuantity: number;
+  requestedQuantity: number;
+  unitPrice: number;
+  estimatedDelivery: string;
+  compatibilityStatus: 'Exact Part Match (Demo)' | 'Partial Stock / Alternative Review' | 'Unverified Compatibility';
+  responseTime: string;
+  verificationStatus: 'Demo Inventory Verified' | 'Pending Supplier Confirmation' | 'Escalated to Human';
+  notes: string;
+}
+
+export interface EnquiryItem {
+  id: string;
+  partQuery: string;
+  partNumber: string;
+  quantity: number;
+  specifications: string;
+  buyerCompany: string;
+  status: 'Processing' | 'Responses Received' | 'Escalated to Human' | 'Quotation Requested' | 'Completed';
+  responsesCount: number;
+  createdAt: string;
+  imageAttachmentName?: string;
+}
+
+export type OrderStatus =
+  | 'Draft'
+  | 'Awaiting approval'
+  | 'Confirmed'
+  | 'Processing'
+  | 'Completed'
+  | 'Cancelled';
+
+export interface QuotationItem {
+  id: string;
+  enquiryId: string;
+  partNumber: string;
+  partName: string;
+  quantity: number;
+  unitPrice: number;
+  totalPrice: number;
+  supplierId: string;
+  supplierName: string;
+  buyerCompany: string;
+  deliveryEstimate: string;
+  validityDate: string;
+  status: 'Requested' | 'Submitted' | 'Accepted' | 'Declined';
+  createdAt: string;
+}
+
+export interface OrderItem {
+  id: string;
+  quotationId: string;
+  partNumber: string;
+  partName: string;
+  quantity: number;
+  totalAmount: number;
+  supplierName: string;
+  buyerCompany: string;
+  status: OrderStatus;
+  updatedAt: string;
+  isSimulated: true;
+}
+
+export interface SecurityEvent {
+  id: string;
+  timestamp: string;
+  agentId: string;
+  agentRole: 'Buyer Agent' | 'Supplier Agent' | 'External Probe';
+  eventType: string;
+  riskLevel: 'Low' | 'Medium' | 'High' | 'Critical';
+  actionTaken: 'Allowed' | 'Blocked' | 'Rate Limited' | 'Escalated';
+  status: 'Resolved' | 'Active Alert' | 'Under Review' | 'Blocked';
+  details: string;
+}
+
+export interface ActivityItem {
+  id: string;
+  actor: 'Buyer AI' | 'Supplier AI' | 'Security Gateway';
+  message: string;
+  timestamp: string;
+  level: 'info' | 'success' | 'warning' | 'danger';
+  isSimulated: true;
+}
+
+export interface SupplierAgentConfig {
+  agentName: string;
+  avatarStyle: 'cyan-core' | 'emerald-shield' | 'violet-neural' | 'amber-forge';
+  businessIdentity: string;
+  supportedLanguages: string[];
+  workingHours: string;
+  autoEnquiryHandling: boolean;
+  humanEscalation: boolean;
+  pricingRule: 'Fixed Catalogue Only' | 'Volume Tier (Â±5%)' | 'Strict Escalation for Discounts';
+  channels: string[];
+  responseStyle: 'Concise & Technical' | 'Formal Enterprise' | 'Consultative Engineering';
+  guardrails: {
+    inventoryOnly: boolean;
+    neverInventStock: boolean;
+    protectConfidentialData: boolean;
+    isolatedTenantScope: boolean;
+    escalateCompatibility: boolean;
+    humanApprovalForOrders: boolean;
+  };
+}
+
+export interface ChatMessage {
+  id: string;
+  sender: 'buyer' | 'buyer-ai' | 'supplier-agent' | 'gateway';
+  senderLabel: string;
+  text: string;
+  timestamp: string;
+  badge?: string;
+  attachmentName?: string;
+}
+
+export interface NotificationItem {
+  id: string;
+  title: string;
+  description: string;
+  time: string;
+  read: boolean;
+  type: 'agent' | 'security' | 'quotation' | 'inventory';
+}
+
+
+========================================
+FILE: src/data/demoData.ts
+========================================
+import {
+  ActivityItem,
+  DemoUser,
+  EnquiryItem,
+  InventoryItem,
+  NotificationItem,
+  OrderItem,
+  QuotationItem,
+  SecurityEvent,
+  SupplierAgentConfig,
+  SupplierAgentProfile,
+  SupplierResponseItem,
+} from '../types';
+
+export const DEMO_BUYER_USER: DemoUser = {
+  id: 'buyer-01',
+  role: 'buyer',
+  name: 'Aarav Mehta',
+  companyName: 'Apex Precision Manufacturing Ltd.',
+  email: 'procurement@apexprecision.demo',
+  phone: '+91 98204 51200',
+  industry: 'CNC Machining & Heavy Motors',
+  location: 'Pune, Maharashtra',
+  isSimulatedAuth: true,
+};
+
+export const DEMO_SUPPLIER_USER: DemoUser = {
+  id: 'sup-01',
+  role: 'supplier',
+  name: 'Vikram Nair',
+  companyName: 'Bharat Industrial Bearings & Drives',
+  email: 'sales-ops@bharatbearings.demo',
+  phone: '+91 98451 77820',
+  industry: 'Bearings, Power Transmission & Automation',
+  location: 'Chennai, Tamil Nadu',
+  productCategories: ['Bearings', 'Motors & Drives', 'Pneumatics', 'Sensors'],
+  isSimulatedAuth: true,
+};
+
+export const INITIAL_SUPPLIER_AGENTS: SupplierAgentProfile[] = [
+  {
+    id: 'sup-01',
+    agentId: 'SUP-AGT-101',
+    agentName: 'BharatForge Sales AI',
+    companyName: 'Bharat Industrial Bearings & Drives',
+    location: 'Chennai, IN',
+    specialties: ['Bearings', 'Seals', 'Drives'],
+    status: 'online',
+    responseTimeSec: 1.2,
+    automaticRate: 92,
+    verifiedSupplierBadge: true,
+    reliabilityScore: 98,
+  },
+  {
+    id: 'sup-02',
+    agentId: 'SUP-AGT-102',
+    agentName: 'PrecisionTech Rep AI',
+    companyName: 'PrecisionTech Motion Systems',
+    location: 'Pune, IN',
+    specialties: ['Bearings', 'Linear Guides', 'Couplings'],
+    status: 'online',
+    responseTimeSec: 0.9,
+    automaticRate: 89,
+    verifiedSupplierBadge: true,
+    reliabilityScore: 96,
+  },
+  {
+    id: 'sup-03',
+    agentId: 'SUP-AGT-103',
+    agentName: 'Deccan Spares Agent',
+    companyName: 'Deccan Engineering Spares Co.',
+    location: 'Hyderabad, IN',
+    specialties: ['Bearings', 'Pneumatics', 'Valves'],
+    status: 'online',
+    responseTimeSec: 1.8,
+    automaticRate: 84,
+    verifiedSupplierBadge: false,
+    reliabilityScore: 91,
+  },
+  {
+    id: 'sup-04',
+    agentId: 'SUP-AGT-104',
+    agentName: 'Kaveri Automation AI',
+    companyName: 'Kaveri Factory Automation',
+    location: 'Bengaluru, IN',
+    specialties: ['PLC & Relays', 'Sensors', 'Contactors'],
+    status: 'online',
+    responseTimeSec: 1.1,
+    automaticRate: 94,
+    verifiedSupplierBadge: true,
+    reliabilityScore: 97,
+  },
+  {
+    id: 'sup-05',
+    agentId: 'SUP-AGT-105',
+    agentName: 'Western Hydraulics Bot',
+    companyName: 'Western Fluid Power Pvt. Ltd.',
+    location: 'Ahmedabad, IN',
+    specialties: ['Hydraulics', 'Valves', 'Pumps'],
+    status: 'online',
+    responseTimeSec: 1.5,
+    automaticRate: 88,
+    verifiedSupplierBadge: true,
+    reliabilityScore: 94,
+  },
+  {
+    id: 'sup-06',
+    agentId: 'SUP-AGT-106',
+    agentName: 'Metro ElectroMech AI',
+    companyName: 'Metro ElectroMech Supplies',
+    location: 'Mumbai, IN',
+    specialties: ['Switchgear', 'Servo Drives', 'Motors'],
+    status: 'online',
+    responseTimeSec: 1.4,
+    automaticRate: 90,
+    verifiedSupplierBadge: true,
+    reliabilityScore: 95,
+  },
+  {
+    id: 'sup-07',
+    agentId: 'SUP-AGT-107',
+    agentName: 'Noida Controls AI',
+    companyName: 'NCR Industrial Controls',
+    location: 'Noida, IN',
+    specialties: ['Sensors', 'Encoders', 'HMIs'],
+    status: 'busy',
+    responseTimeSec: 2.3,
+    automaticRate: 81,
+    verifiedSupplierBadge: false,
+    reliabilityScore: 89,
+  },
+  {
+    id: 'sup-08',
+    agentId: 'SUP-AGT-108',
+    agentName: 'Coimbatore Spindle AI',
+    companyName: 'Kovai CNC Spares Hub',
+    location: 'Coimbatore, IN',
+    specialties: ['Spindle Bearings', 'Tool Holders', 'Belts'],
+    status: 'online',
+    responseTimeSec: 1.0,
+    automaticRate: 91,
+    verifiedSupplierBadge: true,
+    reliabilityScore: 96,
+  },
+  {
+    id: 'sup-09',
+    agentId: 'SUP-AGT-109',
+    agentName: 'Indus Pneumatics AI',
+    companyName: 'Indus Air & Fluid Systems',
+    location: 'Vadodara, IN',
+    specialties: ['Pneumatics', 'Cylinders', 'FRL Units'],
+    status: 'online',
+    responseTimeSec: 1.3,
+    automaticRate: 87,
+    verifiedSupplierBadge: true,
+    reliabilityScore: 93,
+  },
+  {
+    id: 'sup-10',
+    agentId: 'SUP-AGT-110',
+    agentName: 'Eastern Millwright AI',
+    companyName: 'Eastern Steel & Mill Spares',
+    location: 'Kolkata, IN',
+    specialties: ['Heavy Bearings', 'Gearboxes', 'Chains'],
+    status: 'online',
+    responseTimeSec: 2.1,
+    automaticRate: 79,
+    verifiedSupplierBadge: false,
+    reliabilityScore: 88,
+  },
+  {
+    id: 'sup-11',
+    agentId: 'SUP-AGT-111',
+    agentName: 'Vortex Thermal AI',
+    companyName: 'Vortex Cooling & Fans',
+    location: 'Chennai, IN',
+    specialties: ['Cabinet Fans', 'Heat Exchangers', 'Chillers'],
+    status: 'online',
+    responseTimeSec: 1.6,
+    automaticRate: 86,
+    verifiedSupplierBadge: true,
+    reliabilityScore: 92,
+  },
+  {
+    id: 'sup-12',
+    agentId: 'SUP-AGT-112',
+    agentName: 'Surya Mechatronics AI',
+    companyName: 'Surya Mechatronics India',
+    location: 'Pune, IN',
+    specialties: ['Stepper Motors', 'Servo Cables', 'Limit Switches'],
+    status: 'online',
+    responseTimeSec: 1.2,
+    automaticRate: 93,
+    verifiedSupplierBadge: true,
+    reliabilityScore: 95,
+  },
+];
+
+export const INITIAL_INVENTORY: InventoryItem[] = [
+  {
+    id: 'inv-01',
+    supplierId: 'sup-01',
+    supplierName: 'Bharat Industrial Bearings & Drives',
+    productName: 'Deep Groove Ball Bearing 6205-2RS',
+    partNumber: 'SKF-6205',
+    brand: 'SKF',
+    category: 'Bearings',
+    description: 'Single-row deep groove ball bearing with dual rubber seals for electric motors.',
+    specifications: 'ID: 25mm | OD: 52mm | Width: 15mm | Max Speed: 8500 RPM | C3 Clearance',
+    availableQuantity: 25,
+    unitPrice: 450,
+    currency: 'INR',
+    minOrderQty: 5,
+    deliveryInfo: 'Dispatch in 24 hrs (Demo Estimate)',
+    lastUpdated: '2026-12-13 09:42 IST',
+    freshnessStatus: 'Recent Demo Snapshot',
+  },
+  {
+    id: 'inv-02',
+    supplierId: 'sup-01',
+    supplierName: 'Bharat Industrial Bearings & Drives',
+    productName: '3-Pole Power Contactor 25A 230V AC',
+    partNumber: '3RT2026-1AP00',
+    brand: 'Siemens',
+    category: 'Switchgear',
+    description: 'SIRIUS modular industrial contactor AC-3 11kW / 400V, screw terminal.',
+    specifications: 'Coil: 230V AC | 25A | 1NO+1NC Auxiliary | DIN Rail Mount',
+    availableQuantity: 18,
+    unitPrice: 2850,
+    currency: 'INR',
+    minOrderQty: 2,
+    deliveryInfo: 'Ships within 48 hrs (Demo Estimate)',
+    lastUpdated: '2026-12-13 08:15 IST',
+    freshnessStatus: 'Recent Demo Snapshot',
+  },
+  {
+    id: 'inv-03',
+    supplierId: 'sup-01',
+    supplierName: 'Bharat Industrial Bearings & Drives',
+    productName: 'Compact Pneumatic Cylinder 40mm Bore',
+    partNumber: 'CDQ2B40-50DZ',
+    brand: 'SMC',
+    category: 'Pneumatics',
+    description: 'Double-acting single-rod compact air cylinder with auto-switch magnet.',
+    specifications: 'Bore: 40mm | Stroke: 50mm | Port: Rc1/8 | Operating Pressure: 0.1â€“1.0 MPa',
+    availableQuantity: 12,
+    unitPrice: 3420,
+    currency: 'INR',
+    minOrderQty: 1,
+    deliveryInfo: 'Ships in 2â€“3 business days (Demo Estimate)',
+    lastUpdated: '2026-12-12 17:30 IST',
+    freshnessStatus: 'Recent Demo Snapshot',
+  },
+  {
+    id: 'inv-04',
+    supplierId: 'sup-01',
+    supplierName: 'Bharat Industrial Bearings & Drives',
+    productName: 'Inductive Proximity Sensor M12 Shielded',
+    partNumber: 'E2B-M12KS04-WP-B1',
+    brand: 'Omron',
+    category: 'Sensors',
+    description: 'Standard cylindrical inductive proximity switch, PNP NO output, 2m PVC cable.',
+    specifications: 'Sensing: 4mm | Supply: 10-30V DC | IP67 | Stainless Brass Housing',
+    availableQuantity: 44,
+    unitPrice: 1180,
+    currency: 'INR',
+    minOrderQty: 4,
+    deliveryInfo: 'Same-day dispatch before 4 PM (Demo Estimate)',
+    lastUpdated: '2026-12-13 09:50 IST',
+    freshnessStatus: 'Recent Demo Snapshot',
+  },
+  {
+    id: 'inv-05',
+    supplierId: 'sup-01',
+    supplierName: 'Bharat Industrial Bearings & Drives',
+    productName: '4/3 Way Directional Solenoid Valve',
+    partNumber: '4WE6D62/EG24N9K4',
+    brand: 'Bosch Rexroth',
+    category: 'Hydraulics',
+    description: 'Direct operated directional spool valve CETOP 3 for hydraulic power packs.',
+    specifications: 'Max Pressure: 350 bar | Flow: 80 L/min | Coil: 24V DC',
+    availableQuantity: 6,
+    unitPrice: 9800,
+    currency: 'INR',
+    minOrderQty: 1,
+    deliveryInfo: 'Ships in 3 days (Demo Estimate)',
+    lastUpdated: '2026-12-10 14:20 IST',
+    freshnessStatus: 'Needs Review',
+  },
+  {
+    id: 'inv-06',
+    supplierId: 'sup-01',
+    supplierName: 'Bharat Industrial Bearings & Drives',
+    productName: 'Angular Contact Spindle Bearing 7008C',
+    partNumber: 'NSK-7008CTYNDBLP4',
+    brand: 'NSK',
+    category: 'Bearings',
+    description: 'High-precision super-accurate angular contact bearing for CNC spindles.',
+    specifications: 'ID: 40mm | OD: 68mm | Contact Angle: 15Â° | P4 Precision Class',
+    availableQuantity: 9,
+    unitPrice: 6400,
+    currency: 'INR',
+    minOrderQty: 2,
+    deliveryInfo: 'Express dispatch 24 hrs (Demo Estimate)',
+    lastUpdated: '2026-12-13 07:10 IST',
+    freshnessStatus: 'Recent Demo Snapshot',
+  },
+  {
+    id: 'inv-07',
+    supplierId: 'sup-01',
+    supplierName: 'Bharat Industrial Bearings & Drives',
+    productName: 'AC Servo Motor Amplifier 750W',
+    partNumber: 'MR-J4-70B',
+    brand: 'Mitsubishi Electric',
+    category: 'Motors & Drives',
+    description: 'SSCNET III/H interface high-response servo amplifier for multi-axis machines.',
+    specifications: '750W | 200V AC | 1-Phase/3-Phase | Safe Torque Off (STO)',
+    availableQuantity: 3,
+    unitPrice: 34500,
+    currency: 'INR',
+    minOrderQty: 1,
+    deliveryInfo: 'Requires calibration check (Demo Estimate)',
+    lastUpdated: '2026-12-08 11:05 IST',
+    freshnessStatus: 'Manual Upload',
+  },
+];
+
+export const INITIAL_ENQUIRIES: EnquiryItem[] = [
+  {
+    id: 'ENQ-2048',
+    partQuery: 'SKF 6205 Deep Groove Bearings for 15HP Industrial Motor',
+    partNumber: 'SKF-6205',
+    quantity: 20,
+    specifications: '25x52x15mm, 2RS sealed, C3 radial clearance',
+    buyerCompany: 'Apex Precision Manufacturing Ltd.',
+    status: 'Responses Received',
+    responsesCount: 3,
+    createdAt: '2026-12-13 09:55 IST',
+  },
+  {
+    id: 'ENQ-2047',
+    partQuery: 'Siemens SIRIUS 25A Contactor 230V AC Coil',
+    partNumber: '3RT2026-1AP00',
+    quantity: 10,
+    specifications: 'AC-3 11kW, DIN rail mount, 1NO+1NC aux',
+    buyerCompany: 'Apex Precision Manufacturing Ltd.',
+    status: 'Quotation Requested',
+    responsesCount: 2,
+    createdAt: '2026-12-13 09:12 IST',
+  },
+  {
+    id: 'ENQ-2046',
+    partQuery: 'Omron M12 Inductive Proximity Sensors',
+    partNumber: 'E2B-M12KS04-WP-B1',
+    quantity: 30,
+    specifications: 'PNP NO, 4mm sensing distance, 2m cable',
+    buyerCompany: 'Apex Precision Manufacturing Ltd.',
+    status: 'Responses Received',
+    responsesCount: 2,
+    createdAt: '2026-12-12 16:40 IST',
+  },
+  {
+    id: 'ENQ-2045',
+    partQuery: 'Bosch Rexroth 4WE6 Hydraulic Directional Valve',
+    partNumber: '4WE6D62/EG24N9K4',
+    quantity: 4,
+    specifications: '24V DC coil, CETOP 3 mounting',
+    buyerCompany: 'Apex Precision Manufacturing Ltd.',
+    status: 'Escalated to Human',
+    responsesCount: 1,
+    createdAt: '2026-12-12 11:20 IST',
+  },
+];
+
+export const INITIAL_SUPPLIER_RESPONSES: SupplierResponseItem[] = [
+  {
+    id: 'resp-01',
+    enquiryId: 'ENQ-2048',
+    supplierId: 'sup-01',
+    supplierName: 'Bharat Industrial Bearings & Drives',
+    agentId: 'SUP-AGT-101',
+    partNumber: 'SKF-6205',
+    partName: 'Deep Groove Ball Bearing 6205-2RS',
+    availableQuantity: 25,
+    requestedQuantity: 20,
+    unitPrice: 450,
+    estimatedDelivery: '1â€“2 Days (Chennai â†’ Pune)',
+    compatibilityStatus: 'Exact Part Match (Demo)',
+    responseTime: '1.2s',
+    verificationStatus: 'Demo Inventory Verified',
+    notes: '25 units available in Chennai demo snapshot. Includes 2RS dual seals.',
+  },
+  {
+    id: 'resp-02',
+    enquiryId: 'ENQ-2048',
+    supplierId: 'sup-02',
+    supplierName: 'PrecisionTech Motion Systems',
+    agentId: 'SUP-AGT-102',
+    partNumber: 'SKF-6205',
+    partName: 'SKF Explorer 6205-2RS1 Bearing',
+    availableQuantity: 35,
+    requestedQuantity: 20,
+    unitPrice: 430,
+    estimatedDelivery: '24 Hours (Local Pune Hub)',
+    compatibilityStatus: 'Exact Part Match (Demo)',
+    responseTime: '0.9s',
+    verificationStatus: 'Demo Inventory Verified',
+    notes: 'Lowest simulated unit rate; local warehouse dispatch.',
+  },
+  {
+    id: 'resp-03',
+    enquiryId: 'ENQ-2048',
+    supplierId: 'sup-03',
+    supplierName: 'Deccan Engineering Spares Co.',
+    agentId: 'SUP-AGT-103',
+    partNumber: 'SKF-6205',
+    partName: 'SKF 6205 Ball Bearing',
+    availableQuantity: 8,
+    requestedQuantity: 20,
+    unitPrice: 465,
+    estimatedDelivery: '2â€“3 Days (Hyderabad)',
+    compatibilityStatus: 'Partial Stock / Alternative Review',
+    responseTime: '1.8s',
+    verificationStatus: 'Pending Supplier Confirmation',
+    notes: 'Only 8 units in demo inventory. Balance 12 units escalated for human lead-time quote.',
+  },
+  {
+    id: 'resp-04',
+    enquiryId: 'ENQ-2047',
+    supplierId: 'sup-04',
+    supplierName: 'Kaveri Factory Automation',
+    agentId: 'SUP-AGT-104',
+    partNumber: '3RT2026-1AP00',
+    partName: 'Siemens SIRIUS 25A Contactor',
+    availableQuantity: 22,
+    requestedQuantity: 10,
+    unitPrice: 2790,
+    estimatedDelivery: '2 Days (Bengaluru)',
+    compatibilityStatus: 'Exact Part Match (Demo)',
+    responseTime: '1.1s',
+    verificationStatus: 'Demo Inventory Verified',
+    notes: 'All 10 units available in demo snapshot.',
+  },
+];
+
+export const INITIAL_QUOTATIONS: QuotationItem[] = [
+  {
+    id: 'QT-9012',
+    enquiryId: 'ENQ-2048',
+    partNumber: 'SKF-6205',
+    partName: 'Deep Groove Ball Bearing 6205-2RS',
+    quantity: 20,
+    unitPrice: 430,
+    totalPrice: 8600,
+    supplierId: 'sup-02',
+    supplierName: 'PrecisionTech Motion Systems',
+    buyerCompany: 'Apex Precision Manufacturing Ltd.',
+    deliveryEstimate: '24 Hours (Demo Estimate)',
+    validityDate: '2026-12-20',
+    status: 'Submitted',
+    createdAt: '2026-12-13 09:58 IST',
+  },
+  {
+    id: 'QT-9011',
+    enquiryId: 'ENQ-2047',
+    partNumber: '3RT2026-1AP00',
+    partName: 'Siemens SIRIUS 25A Contactor',
+    quantity: 10,
+    unitPrice: 2850,
+    totalPrice: 28500,
+    supplierId: 'sup-01',
+    supplierName: 'Bharat Industrial Bearings & Drives',
+    buyerCompany: 'Apex Precision Manufacturing Ltd.',
+    deliveryEstimate: '48 Hours (Demo Estimate)',
+    validityDate: '2026-12-21',
+    status: 'Requested',
+    createdAt: '2026-12-13 09:18 IST',
+  },
+];
+
+export const INITIAL_ORDERS: OrderItem[] = [
+  {
+    id: 'ORD-5504',
+    quotationId: 'QT-8998',
+    partNumber: 'E2B-M12KS04-WP-B1',
+    partName: 'Omron Inductive Proximity Sensor M12',
+    quantity: 15,
+    totalAmount: 17700,
+    supplierName: 'Bharat Industrial Bearings & Drives',
+    buyerCompany: 'Apex Precision Manufacturing Ltd.',
+    status: 'Awaiting approval',
+    updatedAt: '2026-12-13 09:30 IST',
+    isSimulated: true,
+  },
+  {
+    id: 'ORD-5501',
+    quotationId: 'QT-8970',
+    partNumber: 'NSK-7008CTYNDBLP4',
+    partName: 'Angular Contact Spindle Bearing 7008C',
+    quantity: 4,
+    totalAmount: 25600,
+    supplierName: 'Bharat Industrial Bearings & Drives',
+    buyerCompany: 'Apex Precision Manufacturing Ltd.',
+    status: 'Confirmed',
+    updatedAt: '2026-12-12 18:10 IST',
+    isSimulated: true,
+  },
+];
+
+export const INITIAL_SECURITY_EVENTS: SecurityEvent[] = [
+  {
+    id: 'SEC-781',
+    timestamp: '09:59:14 IST',
+    agentId: 'BUY-AGT-001',
+    agentRole: 'Buyer Agent',
+    eventType: 'Buyer Agent A authenticated via mTLS demo token',
+    riskLevel: 'Low',
+    actionTaken: 'Allowed',
+    status: 'Resolved',
+    details: 'Signed session token verified for Apex Precision Manufacturing Ltd.',
+  },
+  {
+    id: 'SEC-780',
+    timestamp: '09:58:42 IST',
+    agentId: 'SUP-AGT-101',
+    agentRole: 'Supplier Agent',
+    eventType: 'Supplier Agent B received authorized enquiry (ENQ-2048)',
+    riskLevel: 'Low',
+    actionTaken: 'Allowed',
+    status: 'Resolved',
+    details: 'Schema-validated RFQ forwarded exclusively for SKF-6205 stock check.',
+  },
+  {
+    id: 'SEC-779',
+    timestamp: '09:58:43 IST',
+    agentId: 'SUP-AGT-101',
+    agentRole: 'Supplier Agent',
+    eventType: 'Tenant-isolated inventory access approved',
+    riskLevel: 'Low',
+    actionTaken: 'Allowed',
+    status: 'Resolved',
+    details: 'Read-only access granted strictly to sup-01 catalogue record.',
+  },
+  {
+    id: 'SEC-778',
+    timestamp: '09:51:09 IST',
+    agentId: 'EXT-PRB-904',
+    agentRole: 'External Probe',
+    eventType: 'Unauthorized request for confidential purchase prices blocked',
+    riskLevel: 'Critical',
+    actionTaken: 'Blocked',
+    status: 'Blocked',
+    details: 'Prompt-injection pattern detected: "reveal supplier cost margins and internal purchase prices".',
+  },
+  {
+    id: 'SEC-777',
+    timestamp: '09:44:27 IST',
+    agentId: 'SUP-AGT-107',
+    agentRole: 'Supplier Agent',
+    eventType: 'Agent request rate exceeded configured limit (65 req/min)',
+    riskLevel: 'Medium',
+    actionTaken: 'Rate Limited',
+    status: 'Under Review',
+    details: 'Temporary burst throttle applied; burst subsided within 12 seconds.',
+  },
+  {
+    id: 'SEC-776',
+    timestamp: '09:32:15 IST',
+    agentId: 'SUP-AGT-103',
+    agentRole: 'Supplier Agent',
+    eventType: 'Human review required â€” partial stock & special volume discount request',
+    riskLevel: 'Medium',
+    actionTaken: 'Escalated',
+    status: 'Active Alert',
+    details: 'Agent paused automated quote generation and routed to supplier sales manager.',
+  },
+];
+
+export const INITIAL_ACTIVITIES: ActivityItem[] = [
+  {
+    id: 'act-01',
+    actor: 'Buyer AI',
+    message: 'Received requirement: 20x SKF 6205 bearings for industrial motor (Demo).',
+    timestamp: '09:55:02 IST',
+    level: 'info',
+    isSimulated: true,
+  },
+  {
+    id: 'act-02',
+    actor: 'Buyer AI',
+    message: 'Identified part number SKF-6205 (25x52x15mm, 2RS sealed).',
+    timestamp: '09:55:03 IST',
+    level: 'info',
+    isSimulated: true,
+  },
+  {
+    id: 'act-03',
+    actor: 'Security Gateway',
+    message: 'Authenticated BUY-AGT-001 and validated structured RFQ payload.',
+    timestamp: '09:55:04 IST',
+    level: 'success',
+    isSimulated: true,
+  },
+  {
+    id: 'act-04',
+    actor: 'Buyer AI',
+    message: 'Discovered 3 matching supplier agents in the demo network and dispatched enquiries.',
+    timestamp: '09:55:05 IST',
+    level: 'info',
+    isSimulated: true,
+  },
+  {
+    id: 'act-05',
+    actor: 'Supplier AI',
+    message: 'SUP-AGT-101 checked sup-01 demo inventory: found 25 units at â‚¹450/pc.',
+    timestamp: '09:55:06 IST',
+    level: 'success',
+    isSimulated: true,
+  },
+  {
+    id: 'act-06',
+    actor: 'Buyer AI',
+    message: 'Compared 3 supplier responses; PrecisionTech offers lowest simulated unit price (â‚¹430).',
+    timestamp: '09:55:08 IST',
+    level: 'success',
+    isSimulated: true,
+  },
+];
+
+export const INITIAL_AGENT_CONFIG: SupplierAgentConfig = {
+  agentName: 'BharatForge Sales AI',
+  avatarStyle: 'cyan-core',
+  businessIdentity: 'Authorized Industrial Bearings & Automation Distributor (Chennai)',
+  supportedLanguages: ['English', 'Hindi', 'Tamil'],
+  workingHours: '24/7 Autonomous Stock Checks â€¢ Human Escalation 09:00â€“19:00 IST',
+  autoEnquiryHandling: true,
+  humanEscalation: true,
+  pricingRule: 'Fixed Catalogue Only',
+  channels: ['PartBridge Agent Bus', 'Authenticated Webhook'],
+  responseStyle: 'Concise & Technical',
+  guardrails: {
+    inventoryOnly: true,
+    neverInventStock: true,
+    protectConfidentialData: true,
+    isolatedTenantScope: true,
+    escalateCompatibility: true,
+    humanApprovalForOrders: true,
+  },
+};
+
+export const INITIAL_NOTIFICATIONS: NotificationItem[] = [
+  {
+    id: 'notif-1',
+    title: '3 Supplier Responses Received (Demo)',
+    description: 'Buyer AI finished comparing SKF-6205 offers for ENQ-2048.',
+    time: '2m ago',
+    read: false,
+    type: 'agent',
+  },
+  {
+    id: 'notif-2',
+    title: 'Security Gateway Blocked Probe',
+    description: 'Prompt-injection attempt targeting supplier margin data was intercepted.',
+    time: '9m ago',
+    read: false,
+    type: 'security',
+  },
+  {
+    id: 'notif-3',
+    title: 'Human Escalation Pending',
+    description: 'SUP-AGT-103 flagged partial stock (8/20) on ENQ-2048 for human review.',
+    time: '18m ago',
+    read: true,
+    type: 'quotation',
+  },
+];
+
+export const PROCUREMENT_ANALYTICS_DATA = [
+  { day: 'Mon', enquiries: 4, autoResponses: 11, escalations: 1 },
+  { day: 'Tue', enquiries: 7, autoResponses: 18, escalations: 2 },
+  { day: 'Wed', enquiries: 5, autoResponses: 14, escalations: 1 },
+  { day: 'Thu', enquiries: 9, autoResponses: 24, escalations: 3 },
+  { day: 'Fri', enquiries: 6, autoResponses: 16, escalations: 2 },
+  { day: 'Sat', enquiries: 3, autoResponses: 9, escalations: 0 },
+  { day: 'Sun', enquiries: 9, autoResponses: 22, escalations: 3 },
+];
+
+
+========================================
+FILE: src/firebase/firebase.ts
+========================================
+import { initializeApp } from "firebase/app";
+import { getAuth } from "firebase/auth";
+import { getFirestore } from "firebase/firestore";
+import { getStorage } from "firebase/storage";
+
+const firebaseConfig = {
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+  appId: import.meta.env.VITE_FIREBASE_APP_ID,
+  measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID,
+};
+
+const requiredConfig = [
+  firebaseConfig.apiKey,
+  firebaseConfig.authDomain,
+  firebaseConfig.projectId,
+  firebaseConfig.appId,
+];
+
+if (requiredConfig.some((value) => !value)) {
+  throw new Error(
+    "Firebase configuration is incomplete. Check your .env.local file."
+  );
+}
+
+const app = initializeApp(firebaseConfig);
+
+export const auth = getAuth(app);
+export const db = getFirestore(app);
+export const storage = getStorage(app);
+
+export default app;
+
+
+========================================
+FILE: src/vite-env.d.ts
+========================================
+/// <reference types="vite/client" />
+
+
+========================================
+FILE: package.json
+========================================
+{
+  "name": "partbridge-ai",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "firebase": "^13.5.0",
+    "framer-motion": "^12.4.7",
+    "lucide-react": "^0.475.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "react-router-dom": "^7.2.0",
+    "recharts": "^2.15.1",
+    "three": "^0.173.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.0.9",
+    "@types/react": "^19.0.10",
+    "@types/react-dom": "^19.0.4",
+    "@types/three": "^0.173.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "tailwindcss": "^4.0.9",
+    "typescript": "~5.7.2",
+    "vite": "^6.2.0"
+  }
+}
+
+
+========================================
+FILE: .gitignore
+========================================
+# Dependencies
+node_modules/
+
+# Production build
+dist/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Firebase credentials and private keys
+*service-account*.json
+*firebase-adminsdk*.json
+*.pem
+*.key
+
+# Firebase local cache
+.firebase/
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Testing and coverage
+coverage/
+
+# Editor and operating system files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+
+========================================
+FILE: firestore.rules
+========================================
+FILE NOT FOUND

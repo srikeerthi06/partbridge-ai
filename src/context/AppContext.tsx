@@ -62,6 +62,11 @@ interface AppContextValue extends PersistedState {
     specifications: string;
     imageAttachmentName?: string;
   }) => EnquiryItem;
+  submitBuyerRequirement: (payload: {
+    modelNumber: string;
+    description: string;
+    photoName: string;
+  }) => EnquiryItem;
   requestQuotationFromResponse: (response: SupplierResponseItem) => QuotationItem;
   submitSupplierQuotation: (quotationId: string, unitPrice: number) => void;
   acceptQuotationCreateOrder: (quotation: QuotationItem) => OrderItem;
@@ -423,6 +428,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return newEnquiry;
   };
 
+  const submitBuyerRequirement: AppContextValue['submitBuyerRequirement'] = ({
+    modelNumber,
+    description,
+    photoName,
+  }) => {
+    const enqId = `ENQ-${Math.floor(2050 + Math.random() * 899)}`;
+    const buyerCompany =
+      state.user?.role === 'buyer' ? state.user.companyName : DEMO_BUYER_USER.companyName;
+
+    const newEnquiry: EnquiryItem = {
+      id: enqId,
+      partQuery: description.trim(),
+      partNumber: modelNumber.trim().toUpperCase(),
+      quantity: 1,
+      specifications: description.trim(),
+      buyerCompany,
+      status: 'Processing',
+      responsesCount: 0,
+      createdAt: nowDateTimeString(),
+      imageAttachmentName: photoName,
+    };
+
+    setState((prev) => ({
+      ...prev,
+      enquiries: [newEnquiry, ...prev.enquiries],
+    }));
+
+    return newEnquiry;
+  };
+
   const requestQuotationFromResponse = (response: SupplierResponseItem): QuotationItem => {
     const newQuote: QuotationItem = {
       id: `QT-${Math.floor(9013 + Math.random() * 900)}`,
@@ -674,6 +709,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         deleteInventoryItem,
         importInventoryBatch,
         submitBuyerEnquiry,
+        submitBuyerRequirement,
         requestQuotationFromResponse,
         submitSupplierQuotation,
         acceptQuotationCreateOrder,

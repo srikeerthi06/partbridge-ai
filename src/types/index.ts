@@ -184,3 +184,24 @@ export interface NotificationItem {
   read: boolean;
   type: 'agent' | 'security' | 'quotation' | 'inventory';
 }
+
+export type AccountStatus =
+  | 'pending'
+  | 'active'
+  | 'suspended'
+  | 'rejected';
+
+export interface AuthUserProfile {
+  uid: string;
+  role: UserRole;
+  name: string;
+  companyName: string;
+  email: string;
+  phone: string;
+  industry: string;
+  location: string;
+  productCategories?: string[];
+  status: AccountStatus;
+  emailVerified: boolean;
+  createdAt?: string;
+}

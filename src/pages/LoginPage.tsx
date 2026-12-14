@@ -1,28 +1,149 @@
-import React, { useState } from 'react';
+﻿import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Cpu, ArrowRight, Bot, Factory, ShieldCheck, Info } from 'lucide-react';
-import { UserRole } from '../types';
-import { useApp } from '../context/AppContext';
+import {
+  Cpu,
+  ArrowRight,
+  ShieldCheck,
+  Info,
+  Loader2,
+} from 'lucide-react';
+
+import {
+  signInWithEmailAndPassword,
+  signOut,
+} from 'firebase/auth';
+
+import {
+  doc,
+  getDoc,
+} from 'firebase/firestore';
+
+import { auth, db } from '../firebase/firebase';
+import { AuthUserProfile } from '../types';
 import { GlassCard } from '../components/GlassCard';
-import { DEMO_BUYER_USER, DEMO_SUPPLIER_USER } from '../data/demoData';
 
 export const LoginPage: React.FC = () => {
-  const [role, setRole] = useState<UserRole>('buyer');
-  const [email, setEmail] = useState(DEMO_BUYER_USER.email);
-  const [password, setPassword] = useState('demo-pass-2026');
-  const { loginDemo } = useApp();
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
   const navigate = useNavigate();
 
-  const handleRoleSwitch = (nextRole: UserRole) => {
-    setRole(nextRole);
-    setEmail(nextRole === 'buyer' ? DEMO_BUYER_USER.email : DEMO_SUPPLIER_USER.email);
-  };
-
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    loginDemo(role, { email });
-    navigate(role === 'buyer' ? '/buyer' : '/supplier');
+
+    if (loading) return;
+
+    setLoading(true);
+    setError('');
+
+    try {
+      const credential = await signInWithEmailAndPassword(
+        auth,
+        email.trim(),
+        password
+      );
+
+      const user = credential.user;
+
+
+      const profileRef = doc(db, 'users', user.uid);
+      const profileSnapshot = await getDoc(profileRef);
+
+      if (!profileSnapshot.exists()) {
+        await signOut(auth);
+
+        setError(
+          'Your account profile has not been provisioned yet. Please contact support.'
+        );
+        return;
+      }
+
+      const data = profileSnapshot.data();
+
+      const validRoles = ['buyer', 'supplier'];
+      const validStatuses = [
+        'pending',
+        'active',
+        'suspended',
+        'rejected',
+      ];
+
+      if (
+        data.uid !== user.uid ||
+        !validRoles.includes(data.role) ||
+        !validStatuses.includes(data.status)
+      ) {
+        await signOut(auth);
+
+        setError(
+          'Your account profile is invalid. Please contact support.'
+        );
+        return;
+      }
+
+      const profile: AuthUserProfile = {
+        uid: user.uid,
+        role: data.role,
+        name: data.name ?? '',
+        companyName: data.companyName ?? '',
+        email: user.email ?? '',
+        phone: data.phone ?? '',
+        industry: data.industry ?? '',
+        location: data.location ?? '',
+        productCategories: data.productCategories ?? [],
+        status: data.status,
+        emailVerified: user.emailVerified,
+        createdAt: data.createdAt,
+      };
+
+      if (profile.status !== 'active') {
+        await signOut(auth);
+
+        setError(
+          'Your account is suspended or unavailable. Please contact support.'
+        );
+        return;
+      }
+
+      navigate(
+        profile.role === 'buyer' ? '/buyer' : '/supplier',
+        { replace: true }
+      );
+    } catch (err: unknown) {
+      console.error('Login error:', err);
+
+      const errorCode =
+        typeof err === 'object' &&
+        err !== null &&
+        'code' in err
+          ? String((err as { code: string }).code)
+          : '';
+
+      if (errorCode === 'auth/invalid-credential') {
+        setError('Incorrect email or password.');
+      } else if (errorCode === 'auth/too-many-requests') {
+        setError('Too many attempts. Please try again later.');
+      } else if (errorCode === 'auth/network-request-failed') {
+        setError('Network error. Check your internet connection.');
+      } else if (
+        errorCode === 'permission-denied' ||
+        errorCode === 'firestore/permission-denied'
+      ) {
+        await signOut(auth).catch(() => undefined);
+        setError(
+          'Account profile access is not configured yet. Please try again after account setup is completed.'
+        );
+      } else {
+        await signOut(auth).catch(() => undefined);
+        setError(
+          'Unable to sign in. Please check your details and try again.'
+        );
+      }
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -33,6 +154,7 @@ export const LoginPage: React.FC = () => {
         <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#397BFF] to-[#00D5FF] flex items-center justify-center shadow-[0_0_20px_rgba(0,213,255,0.4)]">
           <Cpu className="w-5 h-5 text-white" />
         </div>
+
         <span className="font-display font-bold text-xl text-[#F5F7FF]">
           PARTBRIDGE <span className="text-[#00D5FF]">AI</span>
         </span>
@@ -43,42 +165,15 @@ export const LoginPage: React.FC = () => {
         animate={{ opacity: 1, y: 0 }}
         className="w-full max-w-md"
       >
-        <GlassCard glowColor={role === 'buyer' ? 'cyan' : 'violet'} className="p-7">
+        <GlassCard glowColor="cyan" className="p-7">
           <div className="text-center mb-6">
             <h1 className="text-2xl font-bold font-display text-[#F5F7FF]">
               Sign In to Command Center
             </h1>
-            <p className="text-xs text-[#9AA9C2] mt-1">
-              Select Buyer or Supplier portal to enter the interactive workspace
-            </p>
-          </div>
 
-          {/* Role Toggle */}
-          <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[#0C1324] border border-white/10 mb-6">
-            <button
-              type="button"
-              onClick={() => handleRoleSwitch('buyer')}
-              className={`flex items-center justify-center gap-2 rounded-lg py-2.5 text-xs font-semibold transition-all cursor-pointer ${
-                role === 'buyer'
-                  ? 'bg-[#397BFF] text-white shadow-[0_0_20px_rgba(57,123,255,0.4)]'
-                  : 'text-[#9AA9C2] hover:text-white'
-              }`}
-            >
-              <Bot className="w-4 h-4" />
-              Buyer Login
-            </button>
-            <button
-              type="button"
-              onClick={() => handleRoleSwitch('supplier')}
-              className={`flex items-center justify-center gap-2 rounded-lg py-2.5 text-xs font-semibold transition-all cursor-pointer ${
-                role === 'supplier'
-                  ? 'bg-[#875BFF] text-white shadow-[0_0_20px_rgba(135,91,255,0.4)]'
-                  : 'text-[#9AA9C2] hover:text-white'
-              }`}
-            >
-              <Factory className="w-4 h-4" />
-              Supplier Login
-            </button>
+            <p className="text-xs text-[#9AA9C2] mt-1">
+              Securely access your PARTBRIDGE AI workspace
+            </p>
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-4">
@@ -86,11 +181,14 @@ export const LoginPage: React.FC = () => {
               <label className="block text-xs font-medium text-[#9AA9C2] mb-1.5">
                 Work Email
               </label>
+
               <input
                 type="email"
                 required
+                autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
+                placeholder="Enter your work email"
                 className="w-full rounded-xl border border-white/15 bg-[#0C1324] px-3.5 py-2.5 text-sm text-[#F5F7FF] focus:border-[#00D5FF] focus:outline-none"
               />
             </div>
@@ -99,45 +197,74 @@ export const LoginPage: React.FC = () => {
               <label className="block text-xs font-medium text-[#9AA9C2] mb-1.5">
                 Password
               </label>
+
               <input
                 type="password"
                 required
+                autoComplete="current-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
+                placeholder="Enter your password"
                 className="w-full rounded-xl border border-white/15 bg-[#0C1324] px-3.5 py-2.5 text-sm text-[#F5F7FF] focus:border-[#00D5FF] focus:outline-none"
               />
             </div>
 
+            {error && (
+              <div
+                role="alert"
+                className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-300"
+              >
+                {error}
+              </div>
+            )}
+
             <button
               type="submit"
-              className="glow-button w-full inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#397BFF] to-[#00D5FF] py-3 text-sm font-semibold text-white cursor-pointer"
+              disabled={loading}
+              className="glow-button w-full inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#397BFF] to-[#00D5FF] py-3 text-sm font-semibold text-white cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
             >
-              Enter {role === 'buyer' ? 'Buyer' : 'Supplier'} Dashboard
-              <ArrowRight className="w-4 h-4" />
+              {loading ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  Verifying Account...
+                </>
+              ) : (
+                <>
+                  Sign In Securely
+                  <ArrowRight className="w-4 h-4" />
+                </>
+              )}
             </button>
           </form>
 
-          <div className="mt-5 rounded-xl border border-[#FFB547]/30 bg-[#FFB547]/10 p-3 flex items-start gap-2.5 text-xs text-[#FFB547]">
-            <Info className="w-4 h-4 shrink-0 mt-0.5" />
+          <div className="mt-5 rounded-xl border border-[#00D5FF]/20 bg-[#00D5FF]/5 p-3 flex items-start gap-2.5 text-xs text-[#9AA9C2]">
+            <Info className="w-4 h-4 shrink-0 mt-0.5 text-[#00D5FF]" />
             <p>
-              <strong>Simulated Authentication:</strong> Demo credentials are prefilled and stored
-              only in browser localStorage. No external identity server is used.
+              Your workspace and permissions are determined by your
+              verified account profile. Buyer and Supplier access
+              cannot be selected manually during login.
             </p>
           </div>
 
           <div className="mt-5 flex items-center justify-between text-xs text-[#9AA9C2]">
             <span>New to PARTBRIDGE AI?</span>
-            <Link to={`/register?role=${role}`} className="text-[#00D5FF] font-semibold hover:underline">
-              Create Demo Account
+
+            <Link
+              to="/register"
+              className="text-[#00D5FF] font-semibold hover:underline"
+            >
+              Create Account
             </Link>
           </div>
         </GlassCard>
 
         <div className="mt-4 flex items-center justify-center gap-2 text-[11px] text-[#9AA9C2]">
           <ShieldCheck className="w-3.5 h-3.5 text-[#22C98A]" />
-          <span>Agent Security Gateway Demo Active</span>
+          <span>Firebase Authentication Enabled</span>
         </div>
       </motion.div>
     </div>
   );
 };
+
+

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { CheckCircle2, Network, ShieldCheck } from 'lucide-react';
+import { CheckCircle2, Network, Search, ShieldCheck } from 'lucide-react';
 import { DashboardLayout } from '../layouts/DashboardLayout';
 import { EnquiryCard } from '../components/EnquiryCard';
 import { ActivityFeed } from '../components/ActivityFeed';
@@ -24,6 +24,7 @@ export const EnquiriesPage: React.FC<EnquiriesPageProps> = ({ role, view = 'enqu
 
   const [selected, setSelected] = useState<EnquiryItem | null>(null);
   const [statusFilter, setStatusFilter] = useState('All');
+  const [supplierSearch, setSupplierSearch] = useState('');
   const [toast, setToast] = useState<string | null>(null);
 
   const notify = (m: string) => {
@@ -32,8 +33,8 @@ export const EnquiriesPage: React.FC<EnquiriesPageProps> = ({ role, view = 'enqu
   };
 
   const titleMap = {
-    enquiries: role === 'buyer' ? 'My Procurement Enquiries' : 'Incoming Buyer Enquiries',
-    network: 'Registered Supplier AI Agent Network (Demo)',
+    enquiries: role === 'buyer' ? 'My Enquiries' : 'Incoming Buyer Enquiries',
+    network: 'Suppliers Directory (Demo)',
     activity: 'Autonomous Agent Activity Log',
     conversations: 'Supplier Agent Conversations (Demo)',
   };
@@ -41,6 +42,16 @@ export const EnquiriesPage: React.FC<EnquiriesPageProps> = ({ role, view = 'enqu
   const filteredEnquiries = enquiries.filter(
     (e) => statusFilter === 'All' || e.status === statusFilter
   );
+
+  const filteredSuppliers = supplierAgents.filter((agent) => {
+    const q = supplierSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      agent.companyName.toLowerCase().includes(q) ||
+      agent.location.toLowerCase().includes(q) ||
+      agent.specialties.some((sp) => sp.toLowerCase().includes(q))
+    );
+  });
 
   return (
     <DashboardLayout forcedRole={role} title={titleMap[view]}>
@@ -61,76 +72,96 @@ export const EnquiriesPage: React.FC<EnquiriesPageProps> = ({ role, view = 'enqu
       </div>
 
       {view === 'network' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {supplierAgents.map((agent) => (
-            <GlassCard
-              key={agent.id}
-              glowColor={agent.status === 'online' ? 'emerald' : 'amber'}
-              className="p-5 space-y-3"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <span className="font-mono-tech text-[11px] text-[#00D5FF]">{agent.agentId}</span>
-                  <h3 className="text-sm font-bold text-[#F5F7FF] mt-0.5">{agent.agentName}</h3>
-                  <p className="text-xs text-[#9AA9C2]">{agent.companyName}</p>
-                </div>
-                <span
-                  className={`rounded-full px-2.5 py-0.5 text-[10px] font-mono-tech uppercase border ${
-                    agent.status === 'online'
-                      ? 'border-[#22C98A]/40 bg-[#22C98A]/10 text-[#22C98A]'
-                      : 'border-[#FFB547]/40 bg-[#FFB547]/10 text-[#FFB547]'
-                  }`}
-                >
-                  {agent.status}
-                </span>
-              </div>
+        <div className="space-y-4">
+          <div className="relative max-w-md">
+            <Search className="w-4 h-4 text-[#9AA9C2] absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={supplierSearch}
+              onChange={(e) => setSupplierSearch(e.target.value)}
+              placeholder="Search suppliers by company, category, or city..."
+              aria-label="Search suppliers"
+              className="w-full rounded-xl border border-white/15 bg-[#0C1324] pl-10 pr-4 py-2.5 text-xs text-[#F5F7FF] placeholder-[#9AA9C2]/70 focus:border-[#00D5FF] focus:outline-none"
+            />
+          </div>
 
-              <div className="flex flex-wrap gap-1.5">
-                {agent.specialties.map((sp) => (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {filteredSuppliers.map((agent) => (
+              <GlassCard
+                key={agent.id}
+                glowColor={agent.status === 'online' ? 'emerald' : 'amber'}
+                className="p-5 space-y-3"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <span className="font-mono-tech text-[11px] text-[#00D5FF]">{agent.agentId}</span>
+                    <h3 className="text-sm font-bold text-[#F5F7FF] mt-0.5">{agent.companyName}</h3>
+                    <p className="text-xs text-[#9AA9C2]">{agent.location}</p>
+                  </div>
                   <span
-                    key={sp}
-                    className="rounded-lg border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] text-[#9AA9C2]"
+                    className={`rounded-full px-2.5 py-0.5 text-[10px] font-mono-tech uppercase border ${
+                      agent.status === 'online'
+                        ? 'border-[#22C98A]/40 bg-[#22C98A]/10 text-[#22C98A]'
+                        : 'border-[#FFB547]/40 bg-[#FFB547]/10 text-[#FFB547]'
+                    }`}
                   >
-                    {sp}
+                    {agent.status}
                   </span>
-                ))}
-              </div>
+                </div>
 
-              <div className="grid grid-cols-3 gap-2 rounded-xl bg-[#0C1324] p-2.5 text-[11px] border border-white/5">
-                <div>
-                  <span className="text-[#9AA9C2] block">Location</span>
-                  <span className="text-[#F5F7FF]">{agent.location}</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {agent.specialties.map((sp) => (
+                    <span
+                      key={sp}
+                      className="rounded-lg border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] text-[#9AA9C2]"
+                    >
+                      {sp}
+                    </span>
+                  ))}
                 </div>
-                <div>
-                  <span className="text-[#9AA9C2] block">Latency</span>
-                  <span className="text-[#00D5FF]">{agent.responseTimeSec}s</span>
-                </div>
-                <div>
-                  <span className="text-[#9AA9C2] block">Auto Rate</span>
-                  <span className="text-[#22C98A]">{agent.automaticRate}%</span>
-                </div>
-              </div>
 
-              <div className="flex items-center justify-between text-[11px] pt-1">
-                <span className="inline-flex items-center gap-1 text-[#9AA9C2]">
-                  <Network className="w-3.5 h-3.5 text-[#397BFF]" />
-                  Demo Reliability: {agent.reliabilityScore}%
-                </span>
-                {agent.verifiedSupplierBadge ? (
-                  <span className="inline-flex items-center gap-1 text-[#22C98A]">
-                    <ShieldCheck className="w-3.5 h-3.5" />
-                    Demo Verified
+                <div className="grid grid-cols-3 gap-2 rounded-xl bg-[#0C1324] p-2.5 text-[11px] border border-white/5">
+                  <div>
+                    <span className="text-[#9AA9C2] block">Location</span>
+                    <span className="text-[#F5F7FF]">{agent.location}</span>
+                  </div>
+                  <div>
+                    <span className="text-[#9AA9C2] block">Latency</span>
+                    <span className="text-[#00D5FF]">{agent.responseTimeSec}s</span>
+                  </div>
+                  <div>
+                    <span className="text-[#9AA9C2] block">Auto Rate</span>
+                    <span className="text-[#22C98A]">{agent.automaticRate}%</span>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between text-[11px] pt-1">
+                  <span className="inline-flex items-center gap-1 text-[#9AA9C2]">
+                    <Network className="w-3.5 h-3.5 text-[#397BFF]" />
+                    Demo Reliability: {agent.reliabilityScore}%
                   </span>
-                ) : (
-                  <span className="text-[#FFB547]">Unverified Profile</span>
-                )}
-              </div>
+                  {agent.verifiedSupplierBadge ? (
+                    <span className="inline-flex items-center gap-1 text-[#22C98A]">
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                      Demo Verified
+                    </span>
+                  ) : (
+                    <span className="text-[#FFB547]">Unverified Profile</span>
+                  )}
+                </div>
+              </GlassCard>
+            ))}
+          </div>
+
+          {filteredSuppliers.length === 0 && (
+            <GlassCard className="p-6 text-center text-xs text-[#9AA9C2]">
+              No demo suppliers match &ldquo;{supplierSearch}&rdquo;.
             </GlassCard>
-          ))}
+          )}
         </div>
       )}
 
-      {(view === 'activity' || view === 'conversations') && (
+      {role === 'supplier' && view === 'conversations' && (
         <ActivityFeed activities={activities} title={titleMap[view]} limit={20} />
       )}
 
@@ -139,6 +170,7 @@ export const EnquiriesPage: React.FC<EnquiriesPageProps> = ({ role, view = 'enqu
           <div className="flex flex-wrap gap-2">
             {[
               'All',
+              'Processing',
               'Responses Received',
               'Quotation Requested',
               'Escalated to Human',
@@ -205,6 +237,12 @@ export const EnquiriesPage: React.FC<EnquiriesPageProps> = ({ role, view = 'enqu
               <p>
                 <span className="text-[#9AA9C2]">Created:</span> {selected.createdAt}
               </p>
+              {selected.imageAttachmentName && (
+                <p>
+                  <span className="text-[#9AA9C2]">Photo Attachment:</span>{' '}
+                  <span className="text-[#F5F7FF]">{selected.imageAttachmentName}</span>
+                </p>
+              )}
             </div>
           </div>
         )}

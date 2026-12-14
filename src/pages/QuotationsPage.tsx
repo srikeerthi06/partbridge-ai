@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { FileText, ShoppingBag, CheckCircle2, Info, ArrowRight } from 'lucide-react';
 import { DashboardLayout } from '../layouts/DashboardLayout';
 import { GlassCard } from '../components/GlassCard';
@@ -32,11 +33,18 @@ export const QuotationsPage: React.FC<QuotationsPageProps> = ({
     updateOrderStatus,
   } = useApp();
 
+  const navigate = useNavigate();
   const [tab, setTab] = useState<'quotations' | 'orders'>(defaultTab);
   const [editingQuote, setEditingQuote] = useState<QuotationItem | null>(null);
   const [quoteUnitPrice, setQuoteUnitPrice] = useState(450);
   const [compareQuote, setCompareQuote] = useState<QuotationItem | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    setTab(defaultTab);
+  }, [defaultTab]);
+
+  const activeView = role === 'buyer' ? defaultTab : tab;
 
   const notify = (msg: string) => {
     setToast(msg);
@@ -46,7 +54,7 @@ export const QuotationsPage: React.FC<QuotationsPageProps> = ({
   return (
     <DashboardLayout
       forcedRole={role}
-      title={tab === 'quotations' ? 'Quotation Management' : 'Simulated Order Tracking'}
+      title={activeView === 'quotations' ? 'Quotations' : 'Orders'}
     >
       {toast && (
         <div className="rounded-xl border border-[#22C98A]/40 bg-[#22C98A]/15 px-4 py-3 text-xs font-medium text-[#22C98A] flex items-center gap-2">
@@ -61,34 +69,40 @@ export const QuotationsPage: React.FC<QuotationsPageProps> = ({
             {role.toUpperCase()} COMMERCIAL WORKFLOW
           </span>
           <h2 className="text-2xl font-bold font-display text-[#F5F7FF] mt-0.5">
-            Quotations & Order Pipeline
+            {role === 'buyer'
+              ? activeView === 'quotations'
+                ? 'Quotations'
+                : 'Orders'
+              : 'Quotations & Order Pipeline'}
           </h2>
         </div>
 
-        <div className="inline-flex rounded-xl border border-white/10 bg-[#0C1324] p-1">
-          <button
-            onClick={() => setTab('quotations')}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold cursor-pointer ${
-              tab === 'quotations'
-                ? 'bg-[#397BFF] text-white'
-                : 'text-[#9AA9C2] hover:text-white'
-            }`}
-          >
-            <FileText className="w-3.5 h-3.5" />
-            Quotations ({quotations.length})
-          </button>
-          <button
-            onClick={() => setTab('orders')}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold cursor-pointer ${
-              tab === 'orders'
-                ? 'bg-[#397BFF] text-white'
-                : 'text-[#9AA9C2] hover:text-white'
-            }`}
-          >
-            <ShoppingBag className="w-3.5 h-3.5" />
-            Orders ({orders.length})
-          </button>
-        </div>
+        {role === 'supplier' && (
+          <div className="inline-flex rounded-xl border border-white/10 bg-[#0C1324] p-1">
+            <button
+              onClick={() => setTab('quotations')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold cursor-pointer ${
+                tab === 'quotations'
+                  ? 'bg-[#397BFF] text-white'
+                  : 'text-[#9AA9C2] hover:text-white'
+              }`}
+            >
+              <FileText className="w-3.5 h-3.5" />
+              Quotations ({quotations.length})
+            </button>
+            <button
+              onClick={() => setTab('orders')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold cursor-pointer ${
+                tab === 'orders'
+                  ? 'bg-[#397BFF] text-white'
+                  : 'text-[#9AA9C2] hover:text-white'
+              }`}
+            >
+              <ShoppingBag className="w-3.5 h-3.5" />
+              Orders ({orders.length})
+            </button>
+          </div>
+        )}
       </div>
 
       <GlassCard glowColor="amber" className="p-3.5 flex items-start gap-2.5 text-xs text-[#9AA9C2]">
@@ -100,7 +114,7 @@ export const QuotationsPage: React.FC<QuotationsPageProps> = ({
         </span>
       </GlassCard>
 
-      {tab === 'quotations' ? (
+      {activeView === 'quotations' ? (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {quotations.map((q) => (
             <GlassCard key={q.id} glowColor="blue" className="p-5 space-y-4">
@@ -162,7 +176,11 @@ export const QuotationsPage: React.FC<QuotationsPageProps> = ({
                           onClick={() => {
                             const ord = acceptQuotationCreateOrder(q);
                             notify(`Simulated order ${ord.id} created (Awaiting approval).`);
-                            setTab('orders');
+                            if (role === 'buyer') {
+                              navigate('/buyer/orders');
+                            } else {
+                              setTab('orders');
+                            }
                           }}
                           className="inline-flex items-center gap-1 rounded-xl bg-[#397BFF] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#2a68eb] cursor-pointer"
                         >

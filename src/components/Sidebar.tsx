@@ -2,12 +2,10 @@ import React from 'react';
 import { NavLink, Link } from 'react-router-dom';
 import {
   LayoutDashboard,
-  Search,
   ClipboardList,
   Network,
   FileText,
   ShoppingBag,
-  Activity,
   Settings,
   Bot,
   Package,
@@ -34,15 +32,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ role, mobileOpen, onCloseMobil
 
   const buyerLinks = [
     { to: '/buyer', label: 'Overview', icon: LayoutDashboard, end: true },
-    { to: '/buyer/agent', label: 'AI Search & Agent', icon: Search },
     { to: '/buyer/enquiries', label: 'My Enquiries', icon: ClipboardList },
-    { to: '/buyer/network', label: 'Supplier Network', icon: Network },
+    { to: '/buyer/suppliers', label: 'Suppliers', icon: Network },
     { to: '/buyer/quotations', label: 'Quotations', icon: FileText },
     { to: '/buyer/orders', label: 'Orders', icon: ShoppingBag },
-    { to: '/buyer/activity', label: 'Agent Activity', icon: Activity },
-    { to: '/security', label: 'Security Gateway', icon: ShieldCheck },
-    { to: '/playground', label: 'Agent Playground', icon: Zap },
-    { to: '/settings', label: 'Settings', icon: Settings },
   ];
 
   const supplierLinks = [
@@ -145,16 +138,18 @@ export const Sidebar: React.FC<SidebarProps> = ({ role, mobileOpen, onCloseMobil
         })}
       </nav>
 
-      <div className="p-4 border-t border-white/10">
-        <Link
-          to="/playground"
-          onClick={onCloseMobile}
-          className="flex items-center justify-between rounded-xl border border-[#22C98A]/30 bg-[#22C98A]/10 px-3 py-2.5 text-xs font-medium text-[#22C98A] hover:bg-[#22C98A]/15 transition-colors"
-        >
-          <span>Live Agent Demo</span>
-          <ArrowLeftRight className="w-3.5 h-3.5" />
-        </Link>
-      </div>
+      {role === 'supplier' && (
+        <div className="p-4 border-t border-white/10">
+          <Link
+            to="/playground"
+            onClick={onCloseMobile}
+            className="flex items-center justify-between rounded-xl border border-[#22C98A]/30 bg-[#22C98A]/10 px-3 py-2.5 text-xs font-medium text-[#22C98A] hover:bg-[#22C98A]/15 transition-colors"
+          >
+            <span>Live Agent Demo</span>
+            <ArrowLeftRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
+      )}
     </div>
   );
 
