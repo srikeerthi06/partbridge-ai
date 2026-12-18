@@ -3,6 +3,12 @@ const {initializeApp} = require("firebase-admin/app");
 // eslint-disable-next-line max-len
 const {getFirestore, FieldValue, Timestamp} = require("firebase-admin/firestore");
 const {getStorage} = require("firebase-admin/storage");
+const {
+  validateGeoCoordinates,
+  formatBusinessLocation,
+  DEFAULT_CITY,
+  DEFAULT_STATE,
+} = require("./marketplace/logic");
 const {hasValidImageContent} = require("./security/imageValidation");
 const {
   validateObject,
@@ -14,6 +20,7 @@ const {
 const {consumeRateLimit} = require("./security/rateLimit");
 const {requirePermission} = require("./security/rbac");
 const {getTenantCollection} = require("./security/tenant");
+const {writeAuditLog} = require("./security/audit");
 const {
   reserveIdempotency,
   completeIdempotency,
@@ -23,6 +30,7 @@ const {
 initializeApp();
 
 const db = getFirestore();
+const ENFORCE_APP_CHECK = process.env.PARTBRIDGE_ENFORCE_APP_CHECK === "true";
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const MIME_TO_EXTENSION = Object.freeze({
   "image/jpeg": "jpg",
@@ -61,8 +69,19 @@ exports.requestAccountRegistration = onCall(
       await consumeRateLimit({uid, tenantId: uid, role: "registration"}, "registration_create");
 
       validateObject(data, [
-        // eslint-disable-next-line max-len
-        "role", "name", "companyName", "phone", "industry", "location", "productCategories",
+        "role",
+        "name",
+        "companyName",
+        "phone",
+        "industry",
+        "location",
+        "shopAddress",
+        "city",
+        "state",
+        "latitude",
+        "longitude",
+        "productCategories",
+        "preferredLanguage",
       ]);
 
       const role = data.role;
@@ -70,11 +89,52 @@ exports.requestAccountRegistration = onCall(
         throw new HttpsError("invalid-argument", "Invalid role.");
       }
 
+      const SUPPORTED_LANGS = ["mr-IN", "te-IN", "en-IN", "hi-IN"];
+      const preferredLanguage = data.preferredLanguage === undefined ? "mr-IN" :
+        (SUPPORTED_LANGS.includes(data.preferredLanguage) ?
+          data.preferredLanguage : null);
+      if (!preferredLanguage) {
+        throw new HttpsError("invalid-argument", "Unsupported language.");
+      }
+
       const name = requiredString(data.name, "name", 150);
       const companyName = requiredString(data.companyName, "companyName", 150);
       const phone = requiredString(data.phone, "phone", 30);
       const industry = requiredString(data.industry, "industry", 150);
-      const location = requiredString(data.location, "location", 150);
+      const rawLocation = optionalString(data.location, "location", 200);
+      const shopAddress = optionalString(data.shopAddress, "shopAddress", 250);
+      const city = optionalString(data.city, "city", 80);
+      const state = optionalString(data.state, "state", 80);
+      const hasStructuredLocation = Boolean(
+          shopAddress || city || state ||
+          data.latitude !== undefined || data.longitude !== undefined,
+      );
+      if (role !== "supplier" && hasStructuredLocation) {
+        throw new HttpsError(
+            "invalid-argument",
+            "Buyers cannot submit supplier coordinates on registration.",
+        );
+      }
+      const {latitude, longitude} = validateGeoCoordinates(
+          data.latitude, data.longitude,
+      );
+      const resolvedCity = role === "supplier" && hasStructuredLocation ?
+        (city || DEFAULT_CITY) : (city || null);
+      const resolvedState = role === "supplier" && hasStructuredLocation ?
+        (state || DEFAULT_STATE) : (state || null);
+      const location = role === "supplier" && shopAddress ?
+        formatBusinessLocation({
+          shopAddress,
+          city: resolvedCity,
+          state: resolvedState,
+          fallback: rawLocation || "",
+        }) :
+        (rawLocation || formatBusinessLocation({
+          shopAddress, city: resolvedCity, state: resolvedState,
+        }));
+      if (!location) {
+        throw new HttpsError("invalid-argument", "Invalid location.");
+      }
 
       let productCategories = [];
       if (role === "supplier") {
@@ -101,14 +161,23 @@ exports.requestAccountRegistration = onCall(
             // eslint-disable-next-line max-len
             throw new HttpsError("already-exists", "An account profile already exists.");
           }
-          transaction.create(profileRef, {
+          const profileDoc = {
             uid, role, name, companyName, email, phone, industry, location,
             productCategories,
+            preferredLanguage,
             status: "active",
             emailVerified: request.auth.token.email_verified === true,
             createdAt: FieldValue.serverTimestamp(),
             updatedAt: FieldValue.serverTimestamp(),
-          });
+          };
+          if (role === "supplier" && hasStructuredLocation) {
+            profileDoc.shopAddress = shopAddress || location;
+            profileDoc.city = resolvedCity;
+            profileDoc.state = resolvedState;
+            profileDoc.latitude = latitude;
+            profileDoc.longitude = longitude;
+          }
+          transaction.create(profileRef, profileDoc);
         });
         return {
           success: true,
@@ -125,7 +194,8 @@ exports.requestAccountRegistration = onCall(
 );
 
 exports.createBuyerEnquiryUploadSession = onCall(
-    {region: "asia-south1", maxInstances: 10, enforceAppCheck: false},
+    {region: "asia-south1", maxInstances: 10,
+      enforceAppCheck: ENFORCE_APP_CHECK},
     async (request) => {
       const user = await requirePermission(request, "enquiries:create");
 
@@ -141,8 +211,12 @@ exports.createBuyerEnquiryUploadSession = onCall(
       validateObject(data, [
         "idempotencyKey",
         "modelNumber",
+        "partNumber",
+        "brand",
+        "quantity",
         "description",
         "contentType",
+        "deliveryAddress",
       ]);
 
       const idempotencyKey = requiredString(
@@ -151,11 +225,28 @@ exports.createBuyerEnquiryUploadSession = onCall(
       const modelNumber = requiredString(
           data.modelNumber, "modelNumber", 100,
       ).toUpperCase();
+      const partNumber = optionalString(
+          data.partNumber, "partNumber", 80,
+      );
+      const brand = optionalString(
+          data.brand, "brand", 80,
+      );
+      const quantity = data.quantity === undefined ? 1 : data.quantity;
+      if (!Number.isSafeInteger(quantity) || quantity < 1 ||
+          quantity > 1000000) {
+        throw new HttpsError(
+            "invalid-argument",
+            "Quantity must be between 1 and 1000000.",
+        );
+      }
       const description = requiredString(
           data.description, "description", 3000,
       );
       const contentType = optionalString(
           data.contentType, "contentType", 40,
+      );
+      const deliveryAddress = optionalString(
+          data.deliveryAddress, "deliveryAddress", 250,
       );
 
       if (
@@ -170,7 +261,10 @@ exports.createBuyerEnquiryUploadSession = onCall(
         );
       }
 
-      const requestData = {modelNumber, description, contentType};
+      const requestData = {
+        modelNumber, partNumber, brand, quantity, description, contentType,
+        ...(deliveryAddress ? {deliveryAddress} : {}),
+      };
       const crypto = require("node:crypto");
       const enquiryId = crypto.createHash("sha256")
           .update(`${user.uid}:${idempotencyKey}`)
@@ -194,8 +288,12 @@ exports.createBuyerEnquiryUploadSession = onCall(
         if (
           saved.buyerUid !== user.uid ||
           saved.modelNumber !== modelNumber ||
+          (saved.partNumber || null) !== partNumber ||
+          (saved.brand || null) !== brand ||
+          (saved.quantity || 1) !== quantity ||
           saved.description !== description ||
-          (saved.contentType || null) !== contentType
+          (saved.contentType || null) !== contentType ||
+          (saved.deliveryAddress || null) !== deliveryAddress
         ) {
           throw new HttpsError(
               "already-exists",
@@ -258,7 +356,11 @@ exports.createBuyerEnquiryUploadSession = onCall(
               buyerUid: user.uid,
               status: "submitted",
               modelNumber,
+              partNumber,
+              brand,
+              quantity,
               description,
+              ...(deliveryAddress ? {deliveryAddress} : {}),
               createdAt: FieldValue.serverTimestamp(),
               submittedAt: FieldValue.serverTimestamp(),
               updatedAt: FieldValue.serverTimestamp(),
@@ -295,7 +397,11 @@ exports.createBuyerEnquiryUploadSession = onCall(
           buyerUid: user.uid,
           status: "awaiting_upload",
           modelNumber,
+          partNumber,
+          brand,
+          quantity,
           description,
+          ...(deliveryAddress ? {deliveryAddress} : {}),
           contentType,
           uploadFileName,
           uploadPath,
@@ -340,8 +446,111 @@ exports.createBuyerEnquiryUploadSession = onCall(
     },
 );
 
+/**
+ * Issues a short-lived read URL for the buyer's own verified enquiry image.
+ */
+exports.getBuyerEnquiryImageUrl = onCall(
+    {region: "asia-south1", maxInstances: 10,
+      enforceAppCheck: ENFORCE_APP_CHECK},
+    async (request) => {
+      const user = await requirePermission(request, "enquiries:read");
+      if (user.role !== "buyer") {
+        await writeAuditLog(user, {
+          action: "account.access_denied",
+          resourceType: "enquiry_image",
+          outcome: "denied",
+        }).catch(() => {});
+        throw new HttpsError(
+            "permission-denied",
+            "Only buyers can analyze their enquiry images.",
+        );
+      }
+      const data = request.data;
+      validateRequestSize(data, 1000);
+      validateObject(data, ["enquiryId"]);
+      const enquiryId = requiredString(data.enquiryId, "enquiryId", 32);
+      if (!/^[a-f0-9]{32}$/.test(enquiryId)) {
+        throw new HttpsError("invalid-argument", "Invalid enquiry ID.");
+      }
+      await consumeRateLimit(user, "enquiry_image_read");
+
+      const snapshot = await getTenantCollection(user, "enquiries")
+          .doc(enquiryId).get();
+      if (!snapshot.exists || snapshot.data().buyerUid !== user.uid) {
+        await writeAuditLog(user, {
+          action: "account.access_denied",
+          resourceType: "enquiry_image",
+          resourceId: enquiryId,
+          outcome: "denied",
+        }).catch(() => {});
+        throw new HttpsError("not-found", "Enquiry image was not found.");
+      }
+      const record = snapshot.data();
+      const photo = record.photo;
+      const expectedPrefix =
+        `tenants/${user.uid}/enquiry_uploads/${enquiryId}/`;
+      if (record.status !== "submitted" || !photo ||
+          photo.verified !== true ||
+          typeof photo.storagePath !== "string" ||
+          !photo.storagePath.startsWith(expectedPrefix) ||
+          !["image/jpeg", "image/png", "image/webp"].includes(
+              photo.contentType) ||
+          !Number.isSafeInteger(photo.sizeBytes) || photo.sizeBytes < 1 ||
+          photo.sizeBytes > MAX_IMAGE_BYTES) {
+        throw new HttpsError(
+            "failed-precondition",
+            "This enquiry has no verified image to analyze.",
+        );
+      }
+
+      try {
+        const file = getStorage().bucket().file(photo.storagePath);
+        const isStorageEmulator =
+          process.env.FUNCTIONS_EMULATOR === "true" &&
+          Boolean(process.env.FIREBASE_STORAGE_EMULATOR_HOST);
+        let downloadUrl;
+        if (isStorageEmulator) {
+          const [meta] = await file.getMetadata();
+          const rawTokens = meta.metadata &&
+            meta.metadata.firebaseStorageDownloadTokens;
+          const dlToken = typeof rawTokens === "string" ?
+            rawTokens.split(",")[0].trim() : "";
+          const emulatorHost = process.env.FIREBASE_STORAGE_EMULATOR_HOST
+              .replace(/^https?:\/\//, "").replace(/\/$/, "");
+          const encodedPath = encodeURIComponent(photo.storagePath);
+          downloadUrl = dlToken ?
+            `http://${emulatorHost}/v0/b/${meta.bucket}/o/${encodedPath}` +
+            `?alt=media&token=${encodeURIComponent(dlToken)}` :
+            meta.mediaLink;
+        } else {
+          const [signedUrl] = await file.getSignedUrl({
+            version: "v4",
+            action: "read",
+            expires: Date.now() + 5 * 60 * 1000,
+          });
+          downloadUrl = signedUrl;
+        }
+        if (typeof downloadUrl !== "string" || !downloadUrl) {
+          throw new Error("Empty image download URL.");
+        }
+        return {
+          success: true,
+          downloadUrl,
+          contentType: photo.contentType,
+          sizeBytes: photo.sizeBytes,
+          expiresInSeconds: 300,
+        };
+      } catch (error) {
+        console.error("Enquiry image URL generation failed:", error);
+        throw new HttpsError(
+            "unavailable", "Image analysis is temporarily unavailable.");
+      }
+    },
+);
+
 exports.finalizeBuyerEnquiry = onCall(
-    {region: "asia-south1", maxInstances: 10, enforceAppCheck: false},
+    {region: "asia-south1", maxInstances: 10,
+      enforceAppCheck: ENFORCE_APP_CHECK},
     async (request) => {
       const user = await requirePermission(request, "enquiries:create");
       if (user.role !== "buyer") {
@@ -516,7 +725,11 @@ exports.listMyEnquiries = onCall(
           id: document.id,
           enquiryId: data.enquiryId,
           modelNumber: data.modelNumber,
+          partNumber: data.partNumber || null,
+          brand: data.brand || null,
+          quantity: data.quantity || 1,
           description: data.description,
+          deliveryAddress: data.deliveryAddress || null,
           status: data.status,
           createdAt,
           submittedAt,
@@ -544,11 +757,209 @@ exports.getMyAccountProfile = onCall(
           role: user.role,
           name: profile.name,
           companyName: profile.companyName,
+          location: profile.location || "",
+          shopAddress: profile.shopAddress || null,
+          city: profile.city || null,
+          state: profile.state || null,
+          latitude: typeof profile.latitude === "number" ?
+            profile.latitude : null,
+          longitude: typeof profile.longitude === "number" ?
+            profile.longitude : null,
+          deliveryAddress: profile.deliveryAddress || null,
+          preferredLanguage: profile.preferredLanguage || "mr-IN",
           status: profile.status,
         },
       };
     },
 );
 
+exports.updateMySupplierLocation = onCall(
+    {region: "asia-south1", maxInstances: 20,
+      enforceAppCheck: ENFORCE_APP_CHECK},
+    async (request) => {
+      const user = await requirePermission(request, "inventory:manage");
+      if (user.role !== "supplier") {
+        throw new HttpsError(
+            "permission-denied",
+            "Only suppliers can save shop locations.",
+        );
+      }
+      const data = request.data || {};
+      validateRequestSize(data, 4000);
+      validateObject(data, [
+        "shopAddress",
+        "city",
+        "state",
+        "latitude",
+        "longitude",
+      ]);
+
+      const shopAddress = requiredString(data.shopAddress, "shopAddress", 250);
+      const city = optionalString(data.city, "city", 80) || DEFAULT_CITY;
+      const state = optionalString(data.state, "state", 80) || DEFAULT_STATE;
+      const {latitude, longitude} = validateGeoCoordinates(
+          data.latitude, data.longitude,
+      );
+      const formattedLocation = formatBusinessLocation({
+        shopAddress, city, state,
+      });
+
+      await consumeRateLimit(user, "profile_update");
+
+      const listingsSnap = await db.collection("marketplace_listings")
+          .where("supplierUid", "==", user.uid)
+          .get();
+
+      const userRef = db.collection("users").doc(user.uid);
+      const locationPatch = {
+        shopAddress,
+        city,
+        state,
+        location: formattedLocation,
+        latitude,
+        longitude,
+        updatedAt: FieldValue.serverTimestamp(),
+      };
+
+      const listingRefs = listingsSnap.docs.map((d) => d.ref);
+      const CHUNK = 400;
+      await db.runTransaction(async (tx) => {
+        tx.update(userRef, locationPatch);
+        listingRefs.slice(0, CHUNK).forEach((ref) => {
+          tx.update(ref, locationPatch);
+        });
+      });
+      for (let i = CHUNK; i < listingRefs.length; i += CHUNK) {
+        const slice = listingRefs.slice(i, i + CHUNK);
+        await db.runTransaction(async (tx) => {
+          slice.forEach((ref) => tx.update(ref, locationPatch));
+        });
+      }
+
+      await writeAuditLog(user, {
+        action: "supplier.location_updated",
+        resourceType: "user_profile",
+        resourceId: user.uid,
+        outcome: "success",
+      }).catch(() => {});
+
+      return {
+        success: true,
+        location: {
+          shopAddress,
+          city,
+          state,
+          location: formattedLocation,
+          latitude,
+          longitude,
+        },
+      };
+    },
+);
+
+exports.updateMyLanguagePreference = onCall(
+    {region: "asia-south1", maxInstances: 20},
+    async (request) => {
+      const {requireActiveUser} = require("./security/gateway");
+      const user = await requireActiveUser(request);
+      const data = request.data || {};
+      validateRequestSize(data, 500);
+      validateObject(data, ["preferredLanguage"]);
+      const SUPPORTED = ["mr-IN", "te-IN", "en-IN", "hi-IN"];
+      const lang = data.preferredLanguage;
+      if (typeof lang !== "string" || !SUPPORTED.includes(lang)) {
+        throw new HttpsError(
+            "invalid-argument", "Unsupported preferredLanguage.");
+      }
+      await consumeRateLimit(user, "profile_update");
+      await db.collection("users").doc(user.uid).update({
+        preferredLanguage: lang,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      await writeAuditLog(user, {
+        action: "account.language_updated",
+        resourceType: "user_profile",
+        resourceId: user.uid,
+        outcome: "success",
+      }).catch(() => {});
+      return {success: true, preferredLanguage: lang};
+    },
+);
+
+exports.updateMyBuyerAddress = onCall(
+    {region: "asia-south1", maxInstances: 20,
+      enforceAppCheck: ENFORCE_APP_CHECK},
+    async (request) => {
+      const user = await requirePermission(request, "enquiries:create");
+      if (user.role !== "buyer") {
+        throw new HttpsError(
+            "permission-denied",
+            "Only buyers can save a buyer delivery address.",
+        );
+      }
+      const data = request.data || {};
+      validateRequestSize(data, 4000);
+      validateObject(data, [
+        "place",
+        "mandal",
+        "district",
+        "state",
+        "pincode",
+        "country",
+        "formattedAddress",
+      ]);
+
+      const place = optionalString(data.place, "place", 120) || "";
+      const mandal = optionalString(data.mandal, "mandal", 120) || "";
+      const district = optionalString(data.district, "district", 120) || "";
+      const state = optionalString(data.state, "state", 80) || "";
+      const pincode = optionalString(data.pincode, "pincode", 16) || "";
+      const country = optionalString(data.country, "country", 80) || "";
+      const rawFormatted = optionalString(
+          data.formattedAddress, "formattedAddress", 300,
+      ) || "";
+      const assembled = [place, mandal, district, state, pincode, country]
+          .filter(Boolean)
+          .join(", ");
+      const formattedAddress = rawFormatted || assembled;
+      if (!formattedAddress) {
+        throw new HttpsError(
+            "invalid-argument",
+            "Enter at least one confirmed address field before saving.",
+        );
+      }
+
+      await consumeRateLimit(user, "profile_update");
+
+      const deliveryAddress = {
+        place,
+        mandal,
+        district,
+        state,
+        pincode,
+        country,
+        formattedAddress,
+      };
+      await db.collection("users").doc(user.uid).update({
+        deliveryAddress,
+        location: formattedAddress.slice(0, 150),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+
+      await writeAuditLog(user, {
+        action: "buyer.address_updated",
+        resourceType: "user_profile",
+        resourceId: user.uid,
+        outcome: "success",
+      }).catch(() => {});
+
+      return {success: true, deliveryAddress};
+    },
+);
+
 // Stage 1: marketplace (inventory, catalogue, quotations, orders).
 Object.assign(exports, require("./marketplace/functions"));
+// Stage 9: tenant-isolated persistent conversation sessions.
+Object.assign(exports, require("./conversations/functions"));
+// Stage 10: buyer-authorized AI supplier calls & supplier consent.
+Object.assign(exports, require("./calls/functions"));

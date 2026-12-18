@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
@@ -14,6 +14,12 @@ import { signInWithEmailAndPassword } from 'firebase/auth';
 import { auth } from '../firebase/firebase';
 import { useAuth } from '../context/AuthContext';
 import { GlassCard } from '../components/GlassCard';
+
+const LazyAmbientIndustrialBackground3D = lazy(() =>
+  import('../components/three/AmbientIndustrialBackground3D').then((m) => ({
+    default: m.AmbientIndustrialBackground3D,
+  })),
+);
 
 export const LoginPage: React.FC = () => {
   const [email, setEmail] = useState('');
@@ -89,9 +95,12 @@ export const LoginPage: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-[#070B16] bg-cyber-grid flex flex-col justify-center items-center p-4 relative overflow-hidden">
+      <Suspense fallback={null}>
+        <LazyAmbientIndustrialBackground3D variant="auth" />
+      </Suspense>
       <div className="pointer-events-none absolute -top-28 left-1/3 w-96 h-96 rounded-full bg-[#397BFF]/20 blur-[120px]" />
 
-      <Link to="/" className="flex items-center gap-2.5 mb-8">
+      <Link to="/" className="relative z-10 flex items-center gap-2.5 mb-8">
         <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#397BFF] to-[#00D5FF] flex items-center justify-center shadow-[0_0_20px_rgba(0,213,255,0.4)]">
           <Cpu className="w-5 h-5 text-white" />
         </div>
@@ -104,16 +113,16 @@ export const LoginPage: React.FC = () => {
       <motion.div
         initial={{ opacity: 0, y: 16 }}
         animate={{ opacity: 1, y: 0 }}
-        className="w-full max-w-md"
+        className="relative z-10 w-full max-w-md"
       >
         <GlassCard glowColor="cyan" className="p-7">
           <div className="text-center mb-6">
             <h1 className="text-2xl font-bold font-display text-[#F5F7FF]">
-              Sign In to Command Center
+              Sign In to Your Account
             </h1>
 
             <p className="text-xs text-[#9AA9C2] mt-1">
-              Securely access your PARTBRIDGE AI workspace
+              Access your PARTBRIDGE AI buyer or supplier workspace
             </p>
           </div>
 
@@ -201,7 +210,7 @@ export const LoginPage: React.FC = () => {
 
         <div className="mt-4 flex items-center justify-center gap-2 text-[11px] text-[#9AA9C2]">
           <ShieldCheck className="w-3.5 h-3.5 text-[#22C98A]" />
-          <span>Firebase Authentication Enabled</span>
+          <span>Protected Account Sign-In</span>
         </div>
       </motion.div>
     </div>

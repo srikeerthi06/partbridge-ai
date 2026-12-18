@@ -20,10 +20,15 @@ const ALLOWED_ACTIONS = [
   "order.rejected",
   "call.approved",
   "call.initiated",
+  "call.completed",
+  "call.cancelled",
+  "call.consent_updated",
   "conversation.created",
   "conversation.message_sent",
+  "conversation.deleted",
   "marketplace.listing_published",
   "account.access_denied",
+  "account.language_updated",
 ];
 
 const ALLOWED_OUTCOMES = ["success", "denied", "failure"];

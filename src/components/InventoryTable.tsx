@@ -107,7 +107,7 @@ export const InventoryTable: React.FC<InventoryTableProps> = ({
                       ) : (
                         <AlertCircle className="w-3 h-3" />
                       )}
-                      {item.freshnessStatus}
+                      {recent ? 'Synced' : item.freshnessStatus}
                     </span>
                     <p className="mt-1 text-[10px] text-[#9AA9C2] inline-flex items-center gap-1">
                       <Clock className="w-3 h-3" />

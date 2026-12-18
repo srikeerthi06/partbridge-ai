@@ -19,7 +19,9 @@ import {
 } from 'firebase/firestore';
 
 import { auth, db } from '../firebase/firebase';
+import { updateMyPresence } from '../firebase/functions';
 import { AuthUserProfile } from '../types';
+import { normalizeAppLanguage } from '../utils/languages';
 
 interface AuthContextValue {
   firebaseUser: User | null;
@@ -27,6 +29,7 @@ interface AuthContextValue {
   loading: boolean;
   error: string | null;
   logout: () => Promise<void>;
+  refreshProfile: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(
@@ -38,6 +41,23 @@ interface AuthProviderProps {
 }
 
 const VALID_ROLES = ['buyer', 'supplier'] as const;
+
+function parseBuyerDeliveryAddress(raw: unknown) {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const formattedAddress =
+    typeof obj.formattedAddress === 'string' ? obj.formattedAddress : '';
+  if (!formattedAddress) return null;
+  return {
+    place: typeof obj.place === 'string' ? obj.place : '',
+    mandal: typeof obj.mandal === 'string' ? obj.mandal : '',
+    district: typeof obj.district === 'string' ? obj.district : '',
+    state: typeof obj.state === 'string' ? obj.state : '',
+    pincode: typeof obj.pincode === 'string' ? obj.pincode : '',
+    country: typeof obj.country === 'string' ? obj.country : '',
+    formattedAddress,
+  };
+}
 
 /**
  * Converts Firestore timestamps or date strings into ISO strings.
@@ -175,9 +195,31 @@ export function AuthProvider({ children }: AuthProviderProps) {
             typeof profileData.location === 'string'
               ? profileData.location
               : '',
+          deliveryAddress: parseBuyerDeliveryAddress(profileData.deliveryAddress),
+          shopAddress:
+            typeof profileData.shopAddress === 'string'
+              ? profileData.shopAddress
+              : undefined,
+          city:
+            typeof profileData.city === 'string'
+              ? profileData.city
+              : undefined,
+          state:
+            typeof profileData.state === 'string'
+              ? profileData.state
+              : undefined,
+          latitude:
+            typeof profileData.latitude === 'number' && Number.isFinite(profileData.latitude)
+              ? profileData.latitude
+              : null,
+          longitude:
+            typeof profileData.longitude === 'number' && Number.isFinite(profileData.longitude)
+              ? profileData.longitude
+              : null,
           productCategories: categories,
           status: 'active',
           emailVerified: user.emailVerified,
+          preferredLanguage: normalizeAppLanguage(profileData.preferredLanguage),
           createdAt: normalizeCreatedAt(profileData.createdAt),
         };
 
@@ -218,9 +260,73 @@ export function AuthProvider({ children }: AuthProviderProps) {
     };
   }, []);
 
+  const refreshProfile = async () => {
+    const current = auth.currentUser;
+    if (!current) return;
+    try {
+      const profileSnapshot = await getDoc(doc(db, 'users', current.uid));
+      if (!profileSnapshot.exists()) return;
+      const profileData = profileSnapshot.data();
+      const categories = Array.isArray(profileData.productCategories)
+        ? profileData.productCategories.filter(
+            (item: unknown): item is string => typeof item === 'string'
+          )
+        : [];
+      setProfile({
+        uid: current.uid,
+        role: profileData.role,
+        name: profileData.name,
+        companyName: profileData.companyName,
+        email: current.email ?? '',
+        phone: typeof profileData.phone === 'string' ? profileData.phone : '',
+        industry: typeof profileData.industry === 'string' ? profileData.industry : '',
+        location: typeof profileData.location === 'string' ? profileData.location : '',
+        deliveryAddress: parseBuyerDeliveryAddress(profileData.deliveryAddress),
+        shopAddress: typeof profileData.shopAddress === 'string' ? profileData.shopAddress : undefined,
+        city: typeof profileData.city === 'string' ? profileData.city : undefined,
+        state: typeof profileData.state === 'string' ? profileData.state : undefined,
+        latitude:
+          typeof profileData.latitude === 'number' && Number.isFinite(profileData.latitude)
+            ? profileData.latitude
+            : null,
+        longitude:
+          typeof profileData.longitude === 'number' && Number.isFinite(profileData.longitude)
+            ? profileData.longitude
+            : null,
+        productCategories: categories,
+        status: 'active',
+        emailVerified: current.emailVerified,
+        preferredLanguage: normalizeAppLanguage(profileData.preferredLanguage),
+        createdAt: normalizeCreatedAt(profileData.createdAt),
+      });
+    } catch {
+      // Preserve existing state on transient read failure.
+    }
+  };
+
+  useEffect(() => {
+    if (!firebaseUser || !profile || profile.role !== 'supplier' || profile.status !== 'active') {
+      return;
+    }
+    let stopped = false;
+    const sendHeartbeat = () => {
+      if (stopped) return;
+      void updateMyPresence({ status: 'online' }).catch(() => {});
+    };
+    sendHeartbeat();
+    const timer = window.setInterval(sendHeartbeat, 90_000);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+    };
+  }, [firebaseUser, profile?.uid, profile?.role, profile?.status]);
+
   const logout = async () => {
     // Invalidate pending profile requests before signing out.
     requestVersion.current++;
+    if (profile?.role === 'supplier' && profile.status === 'active') {
+      await updateMyPresence({ status: 'offline' }).catch(() => {});
+    }
 
     setProfile(null);
     setFirebaseUser(null);
@@ -237,6 +343,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
         loading,
         error,
         logout,
+        refreshProfile,
       }}
     >
       {children}

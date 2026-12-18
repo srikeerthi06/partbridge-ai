@@ -132,6 +132,66 @@ function availabilityFromQuantity(quantity) {
   return "in_stock";
 }
 
+const DEFAULT_CITY = "Nagpur";
+const DEFAULT_STATE = "Maharashtra";
+
+/**
+ * Validates optional paired latitude/longitude coordinates.
+ * Never invents coordinates; accepts both null/undefined or valid finite pair.
+ * @param {unknown} latRaw Latitude input.
+ * @param {unknown} lngRaw Longitude input.
+ * @return {object} Clean latitude and longitude pair.
+ */
+function validateGeoCoordinates(latRaw, lngRaw) {
+  const hasLat = latRaw !== undefined && latRaw !== null && latRaw !== "";
+  const hasLng = lngRaw !== undefined && lngRaw !== null && lngRaw !== "";
+  if (!hasLat && !hasLng) {
+    return {latitude: null, longitude: null};
+  }
+  if (hasLat !== hasLng) {
+    throw new HttpsError(
+        "invalid-argument",
+        "Provide both latitude and longitude, or leave both empty.",
+    );
+  }
+  const lat = Number(latRaw);
+  const lng = Number(lngRaw);
+  if (
+    typeof latRaw === "boolean" ||
+    typeof lngRaw === "boolean" ||
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lng) ||
+    lat < -90 ||
+    lat > 90 ||
+    lng < -180 ||
+    lng > 180
+  ) {
+    throw new HttpsError(
+        "invalid-argument",
+        "Coordinates must be latitude (-90..90) and longitude (-180..180).",
+    );
+  }
+  return {
+    latitude: Math.round(lat * 1000000) / 1000000,
+    longitude: Math.round(lng * 1000000) / 1000000,
+  };
+}
+
+/**
+ * Formats a public display location line from optional structured fields.
+ * @param {object} loc Location fields.
+ * @return {string} Formatted public location string.
+ */
+function formatBusinessLocation(loc) {
+  const parts = [loc.shopAddress, loc.city, loc.state]
+      .filter((v) => typeof v === "string" && v.trim().length > 0)
+      .map((v) => v.trim());
+  if (parts.length > 0) {
+    return [...new Set(parts)].join(", ").slice(0, 200);
+  }
+  return typeof loc.fallback === "string" ? loc.fallback.trim() : "";
+}
+
 /**
  * Builds the PUBLIC catalogue listing from private inventory.
  * Price, exact stock, and supplier contact data are never included.
@@ -141,11 +201,34 @@ function availabilityFromQuantity(quantity) {
  */
 function buildListing(item, supplier) {
   const modelCodes = item.compatibleModels.map(normalizeCode);
+  const hasCoords =
+    typeof supplier.latitude === "number" &&
+    Number.isFinite(supplier.latitude) &&
+    typeof supplier.longitude === "number" &&
+    Number.isFinite(supplier.longitude);
+  const shopAddress =
+    typeof supplier.shopAddress === "string" && supplier.shopAddress.trim() ?
+      supplier.shopAddress.trim() :
+      (typeof supplier.location === "string" ? supplier.location.trim() : "");
+  const city =
+    typeof supplier.city === "string" && supplier.city.trim() ?
+      supplier.city.trim() :
+      null;
+  const state =
+    typeof supplier.state === "string" && supplier.state.trim() ?
+      supplier.state.trim() :
+      null;
+
   return {
     supplierUid: supplier.uid,
     itemId: item.itemId,
     companyName: supplier.companyName,
     location: supplier.location,
+    shopAddress,
+    city,
+    state,
+    latitude: hasCoords ? supplier.latitude : null,
+    longitude: hasCoords ? supplier.longitude : null,
     productName: item.productName,
     partNumber: item.partNumber,
     partNumberNorm: normalizeCode(item.partNumber),
@@ -169,13 +252,39 @@ function buildListing(item, supplier) {
  * Projects a listing to the fields a buyer may see.
  * @param {string} listingId Listing document ID.
  * @param {object} listing Stored listing.
+ * @param {object|null} [supplier] Latest active supplier public location.
  * @return {object} Safe buyer-facing result.
  */
-function publicListingView(listingId, listing) {
+function publicListingView(listingId, listing, supplier = null) {
+  const latRaw = typeof listing.latitude === "number" ?
+    listing.latitude :
+    (supplier && typeof supplier.latitude === "number" ?
+      supplier.latitude : null);
+  const lngRaw = typeof listing.longitude === "number" ?
+    listing.longitude :
+    (supplier && typeof supplier.longitude === "number" ?
+      supplier.longitude : null);
+  const hasCoords =
+    typeof latRaw === "number" && Number.isFinite(latRaw) &&
+    typeof lngRaw === "number" && Number.isFinite(lngRaw);
+
+  const shopAddress =
+    (typeof listing.shopAddress === "string" && listing.shopAddress.trim()) ||
+    (supplier && typeof supplier.shopAddress === "string" &&
+      supplier.shopAddress.trim()) ||
+    (typeof listing.location === "string" ? listing.location.trim() : "") ||
+    (supplier && typeof supplier.location === "string" ?
+      supplier.location.trim() : "");
+
   return {
     listingId,
     companyName: listing.companyName,
-    location: listing.location,
+    location: listing.location || (supplier && supplier.location) || "",
+    shopAddress,
+    city: (listing.city || (supplier && supplier.city)) || null,
+    state: (listing.state || (supplier && supplier.state)) || null,
+    latitude: hasCoords ? latRaw : null,
+    longitude: hasCoords ? lngRaw : null,
     productName: listing.productName,
     partNumber: listing.partNumber,
     brand: listing.brand,
@@ -204,6 +313,37 @@ function validateQuoteExpiry(validUntilMs, nowMs) {
     );
   }
   return validUntilMs;
+}
+
+/**
+ * Prunes expired quote reservations and sums committed stock.
+ * @param {object|undefined} activeQuotes Stored activeQuotes map.
+ * @param {number} nowMs Current timestamp in ms.
+ * @param {string|null} excludeQuoteId Quote ID to exclude.
+ * @return {{cleaned: object, reserved: number}} Cleaned map and reserved qty.
+ */
+function summarizeActiveQuotes(activeQuotes, nowMs, excludeQuoteId = null) {
+  const cleaned = {};
+  let reserved = 0;
+  if (activeQuotes && typeof activeQuotes === "object") {
+    for (const [qid, entry] of Object.entries(activeQuotes)) {
+      if (qid === excludeQuoteId) continue;
+      if (
+        entry &&
+        Number.isSafeInteger(entry.quantity) &&
+        entry.quantity > 0 &&
+        Number.isSafeInteger(entry.validUntilMs) &&
+        entry.validUntilMs > nowMs
+      ) {
+        cleaned[qid] = {
+          quantity: entry.quantity,
+          validUntilMs: entry.validUntilMs,
+        };
+        reserved += entry.quantity;
+      }
+    }
+  }
+  return {cleaned, reserved};
 }
 
 /**
@@ -236,8 +376,16 @@ function evaluateOrder(s) {
         "invalid-argument", "Quantity exceeds the quoted quantity.");
   }
   const fields = ["quotedUnitPrice", "quotedQuantity", "currency",
-    "itemId", "validUntilMs", "supplierUid"];
+    "itemId", "validUntilMs", "supplierUid", "buyerUid"];
   if (fields.some((f) => bq[f] !== sq[f])) {
+    throw new HttpsError(
+        "failed-precondition", "Quotation integrity check failed.");
+  }
+  const bDeliv = typeof bq.deliveryCharges === "number" ?
+    bq.deliveryCharges : 0;
+  const sDeliv = typeof sq.deliveryCharges === "number" ?
+    sq.deliveryCharges : 0;
+  if (bDeliv !== sDeliv) {
     throw new HttpsError(
         "failed-precondition", "Quotation integrity check failed.");
   }
@@ -249,7 +397,13 @@ function evaluateOrder(s) {
     throw new HttpsError(
         "failed-precondition", "Product is no longer available.");
   }
-  if (s.item.unitPrice !== bq.quotedUnitPrice ||
+  const expectedInventoryPrice =
+    sq.inventoryUnitPriceAtQuote !== undefined ?
+      sq.inventoryUnitPriceAtQuote :
+      (bq.inventoryUnitPriceAtQuote !== undefined ?
+        bq.inventoryUnitPriceAtQuote :
+        bq.quotedUnitPrice);
+  if (s.item.unitPrice !== expectedInventoryPrice ||
       s.item.currency !== bq.currency) {
     throw new HttpsError(
         "failed-precondition",
@@ -258,19 +412,140 @@ function evaluateOrder(s) {
   if (s.item.quantity < s.quantity) {
     throw new HttpsError("failed-precondition", "Insufficient stock.");
   }
-  return {totalAmount: round2(bq.quotedUnitPrice * s.quantity)};
+  const delivery = typeof bq.deliveryCharges === "number" &&
+    Number.isFinite(bq.deliveryCharges) && bq.deliveryCharges >= 0 ?
+    bq.deliveryCharges : 0;
+  return {totalAmount: round2(bq.quotedUnitPrice * s.quantity + delivery)};
+}
+
+const ORDER_WORKFLOW_STATUSES = Object.freeze([
+  "request_submitted",
+  "supplier_discovery_pending",
+  "supplier_contacted",
+  "supplier_responded",
+  "quotation_received",
+  "awaiting_approval",
+  "pending_supplier_acceptance",
+  "confirmed",
+  "rejected",
+  "rejected_by_supplier",
+  "cancelled",
+]);
+
+const PRESENCE_TTL_MS = 3 * 60 * 1000;
+
+/**
+ * Computes great-circle Haversine distance in km between two WGS84 points.
+ * Returns null if either coordinate pair is missing or invalid.
+ * @param {number|null|undefined} lat1 Latitude 1.
+ * @param {number|null|undefined} lng1 Longitude 1.
+ * @param {number|null|undefined} lat2 Latitude 2.
+ * @param {number|null|undefined} lng2 Longitude 2.
+ * @return {number|null} Distance in km rounded to 2 decimals, or null.
+ */
+function haversineDistanceKm(lat1, lng1, lat2, lng2) {
+  const nums = [lat1, lng1, lat2, lng2];
+  if (!nums.every((v) => typeof v === "number" && Number.isFinite(v))) {
+    return null;
+  }
+  if (lat1 < -90 || lat1 > 90 || lat2 < -90 || lat2 > 90 ||
+      lng1 < -180 || lng1 > 180 || lng2 < -180 || lng2 > 180) {
+    return null;
+  }
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+    Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  const clamped = Math.min(1, Math.max(0, a));
+  const c = 2 * Math.atan2(Math.sqrt(clamped), Math.sqrt(1 - clamped));
+  return round2(6371 * c);
+}
+
+/**
+ * Derives reliable supplier online/offline presence from server fields.
+ * Never conflates presence with AI voice-call consent.
+ * @param {object|null} supplier Supplier profile document.
+ * @param {number} [nowMs] Current epoch ms.
+ * @return {object} Presence summary.
+ */
+function deriveSupplierPresence(supplier, nowMs = Date.now()) {
+  if (!supplier || typeof supplier !== "object") {
+    return {status: "unknown", lastSeenAtMs: null, reliable: false};
+  }
+  const lastSeen = typeof supplier.lastSeenAtMs === "number" &&
+    Number.isFinite(supplier.lastSeenAtMs) ? supplier.lastSeenAtMs : null;
+  const rawStatus = supplier.presenceStatus;
+  if (lastSeen === null) {
+    return {status: "unknown", lastSeenAtMs: null, reliable: false};
+  }
+  if (rawStatus === "online" && nowMs - lastSeen <= PRESENCE_TTL_MS) {
+    return {status: "online", lastSeenAtMs: lastSeen, reliable: true};
+  }
+  return {status: "offline", lastSeenAtMs: lastSeen, reliable: true};
+}
+
+/**
+ * Derives buyer-safe supplier call consent eligibility without phone leaks.
+ * @param {object|null} supplier Supplier profile document.
+ * @return {object} Consent eligibility summary.
+ */
+function deriveSupplierCallConsent(supplier) {
+  if (!supplier || typeof supplier !== "object") {
+    return {
+      eligible: false,
+      preferredLanguage: "mr-IN",
+      reason: "Supplier account is unavailable.",
+    };
+  }
+  const consent = supplier.aiCallConsent;
+  const lang = consent && typeof consent.preferredLanguage === "string" ?
+    consent.preferredLanguage : (supplier.preferredLanguage || "mr-IN");
+  if (!consent || consent.optedIn !== true) {
+    return {
+      eligible: false,
+      preferredLanguage: lang,
+      reason: "Supplier has not opted in to AI voice calls.",
+    };
+  }
+  const cleanedPhone = typeof supplier.phone === "string" ?
+    supplier.phone.trim().replace(/[\s()-]/g, "") : "";
+  if (!/^\+[1-9]\d{6,14}$/.test(cleanedPhone)) {
+    return {
+      eligible: false,
+      preferredLanguage: lang,
+      reason: "Supplier phone number is not in verified E.164 format.",
+    };
+  }
+  return {
+    eligible: true,
+    preferredLanguage: lang,
+    reason: null,
+  };
 }
 
 module.exports = {
   MAX_QUOTE_VALIDITY_MS,
+  CURRENCIES,
+  DEFAULT_CITY,
+  DEFAULT_STATE,
+  ORDER_WORKFLOW_STATUSES,
+  PRESENCE_TTL_MS,
   round2,
   intInRange,
   normalizeCode,
   tokenize,
   validateInventoryInput,
+  validateGeoCoordinates,
+  formatBusinessLocation,
   availabilityFromQuantity,
   buildListing,
   publicListingView,
   validateQuoteExpiry,
+  summarizeActiveQuotes,
   evaluateOrder,
+  haversineDistanceKm,
+  deriveSupplierPresence,
+  deriveSupplierCallConsent,
 };

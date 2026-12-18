@@ -1,4 +1,4 @@
-﻿
+
 import {
   getFunctions,
   httpsCallable,
@@ -10,11 +10,13 @@ import {
 } from "firebase/storage";
 
 import app, { auth, storage } from "./firebase";
+import type { AppLanguage } from "../utils/languages";
 
 const functions = getFunctions(app, "asia-south1");
 
 if (import.meta.env.DEV) {
-  connectFunctionsEmulator(functions, "127.0.0.1", 5001);
+  const functionsPort = Number(import.meta.env.VITE_FIREBASE_FUNCTIONS_EMULATOR_PORT || 5001);
+  connectFunctionsEmulator(functions, "127.0.0.1", functionsPort);
 }
 
 // ---------------- REGISTRATION ----------------
@@ -26,6 +28,11 @@ export interface RegistrationRequest {
   phone: string;
   industry: string;
   location: string;
+  shopAddress?: string;
+  city?: string;
+  state?: string;
+  latitude?: number | null;
+  longitude?: number | null;
   productCategories?: string[];
 }
 
@@ -53,8 +60,12 @@ export async function requestAccountRegistration(
 export interface CreateBuyerEnquiryRequest {
   idempotencyKey: string;
   modelNumber: string;
+  partNumber?: string;
+  brand?: string;
+  quantity?: number;
   description: string;
   contentType?: string;
+  deliveryAddress?: string;
 }
 
 export interface BuyerEnquiryUploadSession {
@@ -184,6 +195,11 @@ export interface CatalogueResult {
   listingId: string;
   companyName: string;
   location: string;
+  shopAddress?: string;
+  city?: string | null;
+  state?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
   productName: string;
   partNumber: string;
   brand: string;
@@ -205,14 +221,23 @@ export interface QuotationRequestInput {
   requirementSummary: string;
   deliveryLocation: string;
   requiredByDate?: string;
+  buyerConfirmation: true;
 }
 
 export interface QuotationDecisionInput {
+  idempotencyKey?: string;
   quoteId: string;
   decision: "quote" | "decline";
+  unitPrice?: number;
+  offeredQuantity?: number;
+  currency?: "INR" | "USD" | "EUR";
+  deliveryCharges?: number;
+  taxInfo?: string;
+  termsAndConditions?: string;
   validUntilMs?: number;
   notes?: string;
   leadTimeDays?: number;
+  supplierConfirmation: true;
 }
 
 export interface PlaceOrderInput {
@@ -272,10 +297,20 @@ export const placeOrder = async (data: PlaceOrderInput) =>
     functions, "placeOrder")(data)).data;
 
 export const respondToOrder = async (
-  data: { orderId: string; decision: "accept" | "reject" },
+  data: {
+    orderId: string;
+    decision: "accept" | "reject";
+    reason?: string;
+    supplierConfirmation: true;
+  },
 ) =>
   (await httpsCallable<
-    { orderId: string; decision: "accept" | "reject" },
+    {
+      orderId: string;
+      decision: "accept" | "reject";
+      reason?: string;
+      supplierConfirmation: true;
+    },
     { success: boolean; orderId: string; status: string }
   >(functions, "respondToOrder")(data)).data;
 
@@ -283,12 +318,42 @@ export interface BuyerEnquiryRecord {
   id: string;
   enquiryId: string;
   modelNumber: string;
+  partNumber: string | null;
+  brand?: string | null;
+  quantity: number;
   description: string;
+  deliveryAddress?: string | null;
   status: string;
   createdAt: number | null;
   submittedAt: number | null;
   photo: { contentType: string; sizeBytes: number; verified: boolean } | null;
 }
+
+export interface BuyerDeliveryAddressInput {
+  place?: string;
+  mandal?: string;
+  district?: string;
+  state?: string;
+  pincode?: string;
+  country?: string;
+  formattedAddress?: string;
+}
+
+export interface BuyerDeliveryAddressRecord {
+  place: string;
+  mandal: string;
+  district: string;
+  state: string;
+  pincode: string;
+  country: string;
+  formattedAddress: string;
+}
+
+export const updateMyBuyerAddress = async (data: BuyerDeliveryAddressInput) =>
+  (await httpsCallable<
+    BuyerDeliveryAddressInput,
+    { success: boolean; deliveryAddress: BuyerDeliveryAddressRecord }
+  >(functions, "updateMyBuyerAddress")(data)).data;
 
 export const listMyEnquiries = async (data: { limit?: number } = {}) =>
   (await httpsCallable<
@@ -312,5 +377,496 @@ export const listSupplierInventory = async (data: { limit?: number } = {}) =>
       productName: string; partNumber: string; brand: string; category: string;
       quantity: number; unitPrice: number; currency: string; leadTimeDays?: number; specifications?: string;
       deliveryInfo?: string; status: string; listed: boolean; compatibleModels?: string[];
+      grade?: 'oem' | 'genuine' | 'aftermarket' | 'refurbished' | 'unspecified';
     })[] }
   >(functions, "listSupplierInventory")(data)).data;
+
+export const updateMyLanguagePreference = async (data: {
+  preferredLanguage: AppLanguage;
+}) =>
+  (await httpsCallable<
+    { preferredLanguage: AppLanguage },
+    { success: boolean; preferredLanguage: AppLanguage }
+  >(functions, "updateMyLanguagePreference")(data)).data;
+
+export interface SupplierLocationInput {
+  shopAddress: string;
+  city?: string;
+  state?: string;
+  latitude?: number | null;
+  longitude?: number | null;
+}
+
+export interface SupplierLocationRecord {
+  shopAddress: string;
+  city: string;
+  state: string;
+  location: string;
+  latitude: number | null;
+  longitude: number | null;
+}
+
+export const updateMySupplierLocation = async (data: SupplierLocationInput) =>
+  (await httpsCallable<
+    SupplierLocationInput,
+    { success: boolean; location: SupplierLocationRecord }
+  >(functions, "updateMySupplierLocation")(data)).data;
+
+export interface SupplierCallConsentRecord {
+  optedIn: boolean;
+  preferredLanguage: AppLanguage;
+  recordingConsent: boolean;
+  policyVersion: string;
+  optedInAtMs: number | null;
+  withdrawnAtMs: number | null;
+  validPhone?: boolean;
+  maskedPhone: string;
+  ownPhone?: string;
+}
+
+export type CallMode = 'mock_demo' | 'real_test';
+
+export interface RealTestCallReadiness {
+  allowlistConfigured: boolean;
+  maskedAllowlistPhone: string;
+  providerReady: boolean;
+  providerName: string | null;
+  missingRequirements: string[];
+}
+
+export interface PreparedCallSupplier {
+  listingId: string;
+  supplierCompanyName: string;
+  location: string;
+  productName: string;
+  partNumber: string;
+  brand: string;
+  aiCallEligible: boolean;
+  matchesTestAllowlist?: boolean;
+  maskedPhone: string;
+  ineligibleReason: string | null;
+  preferredLanguage: AppLanguage;
+  recordingConsent: boolean;
+}
+
+export interface CallExtractResult {
+  requestedPartNumber?: string;
+  compatibleModels?: string;
+  availability: string;
+  availableQuantity: number | null;
+  partGrade?: string;
+  condition?: string;
+  unitPrice: number | null;
+  currency: string;
+  deliveryTimeDays: number | null;
+  deliveryCharges: number | null;
+  totalEstimatedPrice?: number | null;
+  taxInfo: string;
+  warranty?: string;
+  returnPolicy?: string;
+  deliveryEstimate?: string;
+  supplierDecision?: string;
+  validityNote: string;
+  supplierNotes: string;
+  informationSource: 'phone_call_unconfirmed';
+}
+
+export interface CallRecordView {
+  callId: string;
+  batchId: string;
+  sessionId?: string;
+  listingId: string;
+  parentBuyerOrderId?: string;
+  buyerOrderRef?: string;
+  supplierOrderId?: string;
+  supplierOrderRef?: string;
+  supplierCompanyName?: string;
+  buyerCompanyName?: string;
+  maskedPhone?: string;
+  productName: string;
+  partNumber: string;
+  brand: string;
+  machineModel: string;
+  quantity: number;
+  language: AppLanguage;
+  mode: string;
+  callMode?: CallMode;
+  isDemoMode: boolean;
+  status: string;
+  processingStatus?: string;
+  errorStatus?: string;
+  agentRef?: string;
+  durationSeconds: number;
+  attempts: number;
+  initiatedAtMs?: number | null;
+  completedAtMs?: number | null;
+  informationSource: 'phone_call_unconfirmed';
+  callSummary: string;
+  extracted: CallExtractResult | null;
+  transcript: string | null;
+  transcriptAvailable: boolean;
+  createdAtMs: number;
+}
+
+export interface CallBatchView {
+  batchId: string;
+  mode: string;
+  callMode?: CallMode;
+  isDemoMode: boolean;
+  language: AppLanguage;
+  maxConcurrentCalls: number;
+  quantity: number;
+  machineModel: string;
+  partNumber: string;
+  brand: string;
+  callPurpose: string;
+  authorizedAtMs: number;
+  calls: CallRecordView[];
+}
+
+export const getSupplierCallConsent = async () =>
+  (await httpsCallable<
+    Record<string, never>,
+    { success: boolean; consent: SupplierCallConsentRecord }
+  >(functions, "getSupplierCallConsent")({})).data;
+
+export const updateSupplierCallConsent = async (data: {
+  optedIn: boolean;
+  preferredLanguage: AppLanguage;
+  policyVersion: string;
+  recordingConsent: boolean;
+  phone?: string;
+}) =>
+  (await httpsCallable<
+    typeof data,
+    { success: boolean; consent: SupplierCallConsentRecord }
+  >(functions, "updateSupplierCallConsent")(data)).data;
+
+export const prepareBuyerCallBatch = async (data: { listingIds: string[] }) =>
+  (await httpsCallable<
+    { listingIds: string[] },
+    {
+      success: boolean;
+      mode: string;
+      isDemoMode: boolean;
+      estimatedCostPerMinInr: number;
+      policyNotice: string;
+      realTestCall?: RealTestCallReadiness;
+      suppliers: PreparedCallSupplier[];
+    }
+  >(functions, "prepareBuyerCallBatch")(data)).data;
+
+export const authorizeBuyerCallBatch = async (data: {
+  idempotencyKey: string;
+  listingIds: string[];
+  quantity: number;
+  machineModel: string;
+  partNumber: string;
+  brand: string;
+  callPurpose: string;
+  language: AppLanguage;
+  maxConcurrentCalls: number;
+  buyerConfirmation: true;
+  recordingNoticeAcknowledged: true;
+  callMode?: CallMode;
+  testCallConfirmation?: boolean;
+}) =>
+  (await httpsCallable<
+    typeof data,
+    {
+      success: boolean;
+      batchId: string;
+      mode: string;
+      callMode?: CallMode;
+      isDemoMode: boolean;
+      maxConcurrentCalls: number;
+      calls: CallRecordView[];
+    }
+  >(functions, "authorizeBuyerCallBatch")(data)).data;
+
+export const cancelPendingCalls = async (data: { batchId: string }) =>
+  (await httpsCallable<
+    { batchId: string },
+    { success: boolean; batchId: string; cancelledCount: number }
+  >(functions, "cancelPendingCalls")(data)).data;
+
+export const listBuyerCallBatches = async (data: { limit?: number } = {}) =>
+  (await httpsCallable<
+    { limit?: number },
+    { success: boolean; batches: CallBatchView[] }
+  >(functions, "listBuyerCallBatches")(data)).data;
+
+export const listSupplierCalls = async (data: { limit?: number } = {}) =>
+  (await httpsCallable<
+    { limit?: number },
+    { success: boolean; calls: CallRecordView[] }
+  >(functions, "listSupplierCalls")(data)).data;
+
+// ---------------- PHASE 1: PROCUREMENT ORDER WORKFLOW & PRESENCE ----------------
+
+export interface OrderDiscoverySupplier {
+  supplierMatchId: string;
+  supplierOrderId: string;
+  supplierOrderRef: string;
+  listingId: string;
+  supplierCompanyName: string;
+  location: string;
+  shopAddress?: string;
+  city?: string | null;
+  state?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  hasCoordinates?: boolean;
+  distanceKm?: number | null;
+  productName: string;
+  partNumber: string;
+  brand?: string;
+  compatibleModels?: string[];
+  availability: "in_stock" | "limited" | "out_of_stock";
+  meetsRequestedQuantity?: boolean;
+  leadTimeDays?: number;
+  verificationStatus?: string;
+  matchReasons?: string[];
+  relevance?: number;
+  presenceStatus?: "online" | "offline" | "unknown";
+  lastSeenAtMs?: number | null;
+  callConsentEligible?: boolean;
+  callIneligibleReason?: string | null;
+  preferredLanguage?: AppLanguage;
+  discoveryStatus: string;
+  supplierResponseStatus: string;
+  quotationId?: string | null;
+  quotationStatus: string;
+  callId?: string;
+  callBatchId?: string;
+  callStatus?: string;
+  callProcessingStatus?: string;
+  callErrorStatus?: string;
+  callAttemptCount?: number;
+  callDurationSeconds?: number;
+  callDateMs?: number | null;
+  callCompletedAtMs?: number | null;
+  callSummary?: string;
+  callExtracted?: CallExtractResult | null;
+  callTranscript?: string | null;
+  callTranscriptAvailable?: boolean;
+  callAgentRef?: string;
+  callInformationSource?: 'phone_call_unconfirmed';
+  quotedUnitPrice?: number;
+  quotedQuantity?: number;
+  deliveryCharges?: number;
+  totalAmount?: number;
+  currency?: string;
+  validUntilMs?: number;
+  taxInfo?: string;
+  termsAndConditions?: string;
+  matchedAtMs?: number | null;
+  contactedAtMs?: number | null;
+  respondedAtMs?: number | null;
+}
+
+export interface CreateBuyerOrderRequestInput {
+  idempotencyKey: string;
+  enquiryId?: string;
+  productName?: string;
+  partNumber?: string;
+  modelNumber?: string;
+  brand?: string;
+  description: string;
+  quantity: number;
+  deliveryAddress: string;
+  buyerLatitude?: number | null;
+  buyerLongitude?: number | null;
+  contactMatchedSuppliers?: boolean;
+  buyerConfirmation?: boolean;
+}
+
+export interface CreateBuyerOrderRequestResult {
+  success: boolean;
+  orderId: string;
+  buyerOrderRef: string;
+  status: string;
+  discoveryStatus: string;
+  matchedSupplierCount: number;
+  discoverySuppliers: OrderDiscoverySupplier[];
+}
+
+export const updateMyPresence = async (data: {
+  status: "online" | "offline";
+}) =>
+  (await httpsCallable<
+    { status: "online" | "offline" },
+    { success: boolean; presenceStatus: string; lastSeenAtMs: number }
+  >(functions, "updateMyPresence")(data)).data;
+
+export const createBuyerOrderRequest = async (
+  data: CreateBuyerOrderRequestInput,
+) =>
+  (await httpsCallable<
+    CreateBuyerOrderRequestInput,
+    CreateBuyerOrderRequestResult
+  >(functions, "createBuyerOrderRequest")(data)).data;
+
+export const refreshOrderDiscovery = async (data: {
+  orderId: string;
+  buyerLatitude?: number | null;
+  buyerLongitude?: number | null;
+}) =>
+  (await httpsCallable<
+    typeof data,
+    {
+      success: boolean;
+      orderId: string;
+      status: string;
+      discoveryStatus: string;
+      matchedSupplierCount: number;
+      discoverySuppliers: OrderDiscoverySupplier[];
+    }
+  >(functions, "refreshOrderDiscovery")(data)).data;
+
+export const contactOrderSuppliers = async (data: {
+  idempotencyKey: string;
+  orderId: string;
+  supplierMatchIds: string[];
+  requiredByDate?: string;
+  notes?: string;
+  buyerConfirmation: true;
+}) =>
+  (await httpsCallable<
+    typeof data,
+    {
+      success: boolean;
+      orderId: string;
+      status: string;
+      quotationIds: string[];
+    }
+  >(functions, "contactOrderSuppliers")(data)).data;
+
+export const respondToSupplierOrderRequest = async (data: {
+  orderId: string;
+  decision: "available" | "unavailable" | "decline";
+  notes?: string;
+  supplierConfirmation: true;
+}) =>
+  (await httpsCallable<
+    typeof data,
+    {
+      success: boolean;
+      orderId: string;
+      status: string;
+      supplierResponseStatus: string;
+    }
+  >(functions, "respondToSupplierOrderRequest")(data)).data;
+
+export const submitQuotationForSupplierOrder = async (data: {
+  idempotencyKey: string;
+  orderId: string;
+  unitPrice: number;
+  offeredQuantity: number;
+  currency?: "INR" | "USD" | "EUR";
+  deliveryCharges?: number;
+  taxInfo?: string;
+  termsAndConditions?: string;
+  validUntilMs: number;
+  notes?: string;
+  leadTimeDays?: number;
+  supplierConfirmation: true;
+}) =>
+  (await httpsCallable<
+    typeof data,
+    {
+      success: boolean;
+      orderId: string;
+      quoteId: string;
+      status: string;
+      totalAmount: number;
+      currency: string;
+    }
+  >(functions, "submitQuotationForSupplierOrder")(data)).data;
+
+export const approveOrderQuotation = async (data: {
+  idempotencyKey: string;
+  orderId: string;
+  quoteId: string;
+  quantity: number;
+  deliveryAddress: string;
+  buyerConfirmation: true;
+}) =>
+  (await httpsCallable<
+    typeof data,
+    {
+      success: boolean;
+      orderId: string;
+      supplierOrderId: string;
+      quoteId: string;
+      status: string;
+      paymentStatus: string;
+      totalAmount: number;
+      currency: string;
+    }
+  >(functions, "approveOrderQuotation")(data)).data;
+
+export const cancelBuyerOrderRequest = async (data: {
+  orderId: string;
+  reason?: string;
+  buyerConfirmation: true;
+}) =>
+  (await httpsCallable<
+    typeof data,
+    { success: boolean; orderId: string; status: string }
+  >(functions, "cancelBuyerOrderRequest")(data)).data;
+
+export const authorizeOrderSupplierCalls = async (data: {
+  idempotencyKey: string;
+  orderId: string;
+  supplierMatchIds: string[];
+  callPurpose?: string;
+  language: AppLanguage;
+  maxConcurrentCalls: number;
+  buyerConfirmation: true;
+  recordingNoticeAcknowledged: true;
+  callMode?: CallMode;
+  testCallConfirmation?: boolean;
+}) =>
+  (await httpsCallable<
+    typeof data,
+    {
+      success: boolean;
+      orderId: string;
+      batchId: string;
+      mode: string;
+      callMode?: CallMode;
+      isDemoMode: boolean;
+      maxConcurrentCalls: number;
+      calls: CallRecordView[];
+    }
+  >(functions, "authorizeOrderSupplierCalls")(data)).data;
+
+export const retryOrderSupplierCall = async (data: {
+  idempotencyKey: string;
+  orderId: string;
+  supplierOrderId: string;
+  language: AppLanguage;
+  callMode?: CallMode;
+  buyerConfirmation: true;
+  recordingNoticeAcknowledged: true;
+  testCallConfirmation?: boolean;
+}) =>
+  (await httpsCallable<
+    typeof data,
+    {
+      success: boolean;
+      orderId: string;
+      batchId: string;
+      callMode?: CallMode;
+      isDemoMode: boolean;
+      mode: string;
+      calls: CallRecordView[];
+    }
+  >(functions, "retryOrderSupplierCall")(data)).data;
+
+export const listOrderCalls = async (data: { orderId: string }) =>
+  (await httpsCallable<
+    { orderId: string },
+    { success: boolean; orderId: string; calls: CallRecordView[] }
+  >(functions, "listOrderCalls")(data)).data;

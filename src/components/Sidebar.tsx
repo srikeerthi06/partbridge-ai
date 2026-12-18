@@ -10,7 +10,7 @@ import {
   Package,
   BookOpen,
   Inbox,
-  MessageSquare,
+  PhoneCall,
   Cpu,
   X,
 } from 'lucide-react';
@@ -25,6 +25,8 @@ interface SidebarProps {
 export const Sidebar: React.FC<SidebarProps> = ({ role, mobileOpen, onCloseMobile }) => {
   const buyerLinks = [
     { to: '/buyer', label: 'Overview', icon: LayoutDashboard, end: true },
+    { to: '/buyer/agent', label: 'Buyer AI Agent', icon: Bot, end: true },
+    { to: '/buyer/agent#ai-calls', label: 'AI Calls / Test Call', icon: PhoneCall },
     { to: '/buyer/enquiries', label: 'My Enquiries', icon: ClipboardList },
     { to: '/buyer/quotations', label: 'Quotations', icon: FileText },
     { to: '/buyer/orders', label: 'Orders', icon: ShoppingBag },
@@ -38,36 +40,35 @@ export const Sidebar: React.FC<SidebarProps> = ({ role, mobileOpen, onCloseMobil
     { to: '/supplier/enquiries', label: 'Incoming Enquiries', icon: Inbox },
     { to: '/supplier/quotations', label: 'Quotations', icon: FileText },
     { to: '/supplier/orders', label: 'Orders', icon: ShoppingBag },
-    { to: '/supplier/conversations', label: 'Agent Conversations', icon: MessageSquare },
     { to: '/settings', label: 'Settings', icon: Settings },
   ];
 
   const links = role === 'buyer' ? buyerLinks : supplierLinks;
 
   const content = (
-    <div className="flex h-full flex-col bg-[#090F1E] border-r border-white/10 w-64">
-      <div className="h-16 px-5 flex items-center justify-between border-b border-white/10">
+    <div className="flex h-full flex-col bg-[#090D16] border-r border-white/[0.08] w-64">
+      <div className="h-16 px-5 flex items-center justify-between border-b border-white/[0.08]">
         <Link to="/" className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-[#397BFF] to-[#00D5FF] flex items-center justify-center shadow-[0_0_16px_rgba(0,213,255,0.4)]">
-            <Cpu className="w-4 h-4 text-white" />
+          <div className="w-8 h-8 rounded-lg bg-[#2563EB] flex items-center justify-center">
+            <Cpu className="w-4 h-4 text-[#F8FAFC]" />
           </div>
-          <span className="font-display font-bold text-base tracking-tight text-[#F5F7FF]">
-            PARTBRIDGE <span className="text-[#00D5FF]">AI</span>
+          <span className="font-display font-bold text-base tracking-tight text-[#F8FAFC]">
+            PARTBRIDGE <span className="text-[#38BDF8]">AI</span>
           </span>
         </Link>
         <button
           onClick={onCloseMobile}
           aria-label="Close sidebar"
-          className="lg:hidden rounded-lg p-1.5 text-[#9AA9C2] hover:bg-white/10"
+          className="lg:hidden rounded-lg p-1.5 text-[#94A3B8] hover:bg-white/10"
         >
           <X className="w-4 h-4" />
         </button>
       </div>
 
       <div className="px-4 pt-4 pb-2">
-        <div className="rounded-xl border border-[#397BFF]/25 bg-[#111B30]/75 p-3">
-          <div className="text-[11px] font-mono-tech text-[#9AA9C2]">AUTHENTICATED WORKSPACE</div>
-          <div className="mt-1 text-xs font-semibold uppercase tracking-wide text-[#00D5FF]">{role}</div>
+        <div className="rounded-lg border border-white/[0.08] bg-[#111827] p-3">
+          <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#64748B]">Authenticated Workspace</div>
+          <div className="mt-1 text-xs font-semibold uppercase tracking-wide text-[#38BDF8]">{role}</div>
         </div>
       </div>
 
@@ -81,14 +82,14 @@ export const Sidebar: React.FC<SidebarProps> = ({ role, mobileOpen, onCloseMobil
               end={item.end}
               onClick={onCloseMobile}
               className={({ isActive }) =>
-                `flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-all ${
+                `flex items-center gap-3 rounded-lg px-3.5 py-2.5 text-sm font-medium transition-colors ${
                   isActive
-                    ? 'bg-gradient-to-r from-[#397BFF]/20 to-[#00D5FF]/10 text-[#F5F7FF] border border-[#397BFF]/40 shadow-[0_0_16px_rgba(57,123,255,0.12)]'
-                    : 'text-[#9AA9C2] hover:bg-white/5 hover:text-[#F5F7FF] border border-transparent'
+                    ? 'bg-[#2563EB]/15 text-[#F8FAFC] border border-[#2563EB]/40'
+                    : 'text-[#94A3B8] hover:bg-[#111827] hover:text-[#F8FAFC] border border-transparent'
                 }`
               }
             >
-              <Icon className="w-4 h-4 shrink-0 text-[#00D5FF]" />
+              <Icon className="w-4 h-4 shrink-0 text-[#94A3B8]" />
               <span className="truncate">{item.label}</span>
             </NavLink>
           );

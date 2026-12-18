@@ -1,3 +1,5 @@
+import type { AppLanguage } from '../utils/languages';
+
 export type UserRole = 'buyer' | 'supplier';
 
 export type AgentStatusStage =
@@ -24,6 +26,9 @@ export interface InventoryItem {
   leadTimeDays?: number;
   minOrderQty: number;
   deliveryInfo: string;
+  compatibleModels?: string[];
+  grade?: 'oem' | 'genuine' | 'aftermarket' | 'refurbished' | 'unspecified';
+  listed?: boolean;
   lastUpdated: string;
   freshnessStatus: 'Needs Review' | 'Manual Upload' | 'Live Backend';
 }
@@ -72,6 +77,16 @@ export type AccountStatus =
   | 'suspended'
   | 'rejected';
 
+export interface BuyerConfirmedAddress {
+  place: string;
+  mandal: string;
+  district: string;
+  state: string;
+  pincode: string;
+  country: string;
+  formattedAddress: string;
+}
+
 export interface AuthUserProfile {
   uid: string;
   role: UserRole;
@@ -81,8 +96,15 @@ export interface AuthUserProfile {
   phone: string;
   industry: string;
   location: string;
+  deliveryAddress?: BuyerConfirmedAddress | null;
+  shopAddress?: string;
+  city?: string;
+  state?: string;
+  latitude?: number | null;
+  longitude?: number | null;
   productCategories?: string[];
   status: AccountStatus;
   emailVerified: boolean;
+  preferredLanguage?: AppLanguage;
   createdAt?: string;
 }

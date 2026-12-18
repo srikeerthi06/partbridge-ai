@@ -9,6 +9,8 @@ const ALLOWED_COLLECTIONS = [
   "conversations",
   "agent_memory",
   "audit_logs",
+  "calls",
+  "call_batches",
 ];
 
 /**

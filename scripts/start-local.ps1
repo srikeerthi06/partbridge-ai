@@ -24,7 +24,7 @@ $EscapedRoot = $Root.Replace("'", "''")
 Start-Process powershell.exe -ArgumentList '-NoExit', '-Command', "Set-Location '$EscapedRoot'; firebase emulators:start"
 Start-Sleep -Seconds 3
 Start-Process powershell.exe -ArgumentList '-NoExit', '-Command', "Set-Location '$EscapedRoot'; npm run dev"
-Start-Process powershell.exe -ArgumentList '-NoExit', '-Command', "Set-Location '$EscapedRoot'; `$env:FIREBASE_FUNCTIONS_EMULATOR='http://127.0.0.1:5001'; `$env:FIREBASE_AUTH_EMULATOR_HOST='127.0.0.1:9099'; .\agents\.venv\Scripts\Activate.ps1; uvicorn partbridge_agents.api:app --app-dir agents --host 127.0.0.1 --port 8081"
+Start-Process powershell.exe -ArgumentList '-NoExit', '-Command', "Set-Location '$EscapedRoot'; `$env:FIREBASE_FUNCTIONS_EMULATOR='http://127.0.0.1:5001'; `$env:FIREBASE_AUTH_EMULATOR_HOST='127.0.0.1:9099'; `$env:FIREBASE_STORAGE_EMULATOR_HOST='127.0.0.1:9199'; .\agents\.venv\Scripts\Activate.ps1; uvicorn partbridge_agents.api:app --app-dir agents --host 127.0.0.1 --port 8081"
 
 Write-Host 'Started Firebase emulators, Vite and the authenticated ADK API in separate terminals.' -ForegroundColor Green
 Write-Host 'Website: http://localhost:5173 | Emulator UI: http://127.0.0.1:4000 | Agent API: http://127.0.0.1:8081/health' -ForegroundColor Cyan

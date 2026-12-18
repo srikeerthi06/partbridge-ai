@@ -1,0 +1,223 @@
+"""Verified zero-cost open-source ASR, TTS, and local LLM model catalog."""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+
+@dataclass(frozen=True)
+class OpenSourceModelSpec:
+    model_id: str
+    category: str  # asr | tts | llm
+    license_name: str
+    commercial_use_allowed: bool
+    fine_tuning_allowed: bool
+    languages: tuple[str, ...]
+    disk_gb: float
+    min_ram_gb: int
+    recommended_vram_gb: int
+    local_self_host: bool
+    notes: str = ""
+    rejection_reason: str = ""
+
+
+VERIFIED_MODEL_CATALOG: list[OpenSourceModelSpec] = [
+    OpenSourceModelSpec(
+        model_id="ai4bharat/indic-conformer-600m-multilingual",
+        category="asr",
+        license_name="MIT",
+        commercial_use_allowed=True,
+        fine_tuning_allowed=True,
+        languages=("mr-IN", "te-IN", "hi-IN"),
+        disk_gb=2.4,
+        min_ram_gb=6,
+        recommended_vram_gb=4,
+        local_self_host=True,
+        notes="Upstream PyTorch/NeMo checkpoint (gated HF download); quantized ONNX port is installed locally.",
+    ),
+    OpenSourceModelSpec(
+        model_id="manasdutta04/indic-conformer-600m-multilingual-onnx",
+        category="asr",
+        license_name="MIT",
+        commercial_use_allowed=True,
+        fine_tuning_allowed=True,
+        languages=("mr-IN", "te-IN", "hi-IN"),
+        disk_gb=0.65,
+        min_ram_gb=2,
+        recommended_vram_gb=0,
+        local_self_host=True,
+        notes="Installed locally: 8-bit quantized ONNX CTC port of IndicConformer-600M (runs on CPU ONNX Runtime without PyTorch).",
+    ),
+    OpenSourceModelSpec(
+        model_id="Systran/faster-whisper-small",
+        category="asr",
+        license_name="MIT",
+        commercial_use_allowed=True,
+        fine_tuning_allowed=True,
+        languages=("en-IN", "hi-IN", "mr-IN", "te-IN"),
+        disk_gb=0.5,
+        min_ram_gb=4,
+        recommended_vram_gb=0,
+        local_self_host=True,
+        notes="CTranslate2 INT8 CPU/GPU Whisper; fast English (en-IN) & mixed technical part-number recognition.",
+    ),
+    OpenSourceModelSpec(
+        model_id="ai4bharat/IndicWhisper",
+        category="asr",
+        license_name="MIT",
+        commercial_use_allowed=True,
+        fine_tuning_allowed=True,
+        languages=("mr-IN", "te-IN", "hi-IN"),
+        disk_gb=1.5,
+        min_ram_gb=6,
+        recommended_vram_gb=4,
+        local_self_host=True,
+        notes="Fine-tuned Whisper checkpoints from AI4Bharat Vistaar benchmark.",
+    ),
+    OpenSourceModelSpec(
+        model_id="ai4bharat/indic-parler-tts",
+        category="tts",
+        license_name="Apache-2.0",
+        commercial_use_allowed=True,
+        fine_tuning_allowed=True,
+        languages=("mr-IN", "te-IN", "hi-IN", "en-IN"),
+        disk_gb=3.5,
+        min_ram_gb=8,
+        recommended_vram_gb=6,
+        local_self_host=True,
+        notes="Permissive Apache-2.0 multilingual Indic+English TTS supporting Marathi primary voice and Telugu/Hindi/English.",
+    ),
+    OpenSourceModelSpec(
+        model_id="ai4bharat/IndicF5",
+        category="tts",
+        license_name="MIT",
+        commercial_use_allowed=True,
+        fine_tuning_allowed=True,
+        languages=("mr-IN", "te-IN", "hi-IN"),
+        disk_gb=2.0,
+        min_ram_gb=6,
+        recommended_vram_gb=4,
+        local_self_host=True,
+        notes="MIT-licensed Indic TTS; requires licensed synthetic prompt audio (never clone real people without consent).",
+    ),
+    OpenSourceModelSpec(
+        model_id="rhasspy/piper (mr_IN-google-medium, te_IN-padmavathi-medium, en_GB-cori-medium)",
+        category="tts",
+        license_name="MIT runtime + CC-BY-SA-4.0 (mr) / CC-BY-4.0 (te, en)",
+        commercial_use_allowed=True,
+        fine_tuning_allowed=True,
+        languages=("mr-IN", "te-IN", "en-IN"),
+        disk_gb=0.22,
+        min_ram_gb=1,
+        recommended_vram_gb=0,
+        local_self_host=True,
+        notes="MIT 2023.11.14-2 runtime; OpenSLR-64 CC-BY-SA-4.0 Marathi, IndicVoices-R CC-BY-4.0 Telugu, OpenSLR-109 CC-BY-4.0 English. Avoids CC-BY-NC Hindi Piper voices.",
+    ),
+    OpenSourceModelSpec(
+        model_id="csukuangfj/kokoro-int8-multi-lang-v1_0",
+        category="tts",
+        license_name="Apache-2.0",
+        commercial_use_allowed=True,
+        fine_tuning_allowed=True,
+        languages=("hi-IN", "en-IN"),
+        disk_gb=0.14,
+        min_ram_gb=1,
+        recommended_vram_gb=0,
+        local_self_host=True,
+        notes="Permissive Apache-2.0 INT8 ONNX TTS with hf_alpha/hm_omega Hindi & English voices; Hindi text requires G2P/IPA frontend.",
+    ),
+    OpenSourceModelSpec(
+        model_id="facebook/mms-tts",
+        category="tts",
+        license_name="CC-BY-NC-4.0",
+        commercial_use_allowed=False,
+        fine_tuning_allowed=False,
+        languages=("mr-IN", "te-IN", "hi-IN", "en-IN"),
+        disk_gb=0.3,
+        min_ram_gb=2,
+        recommended_vram_gb=0,
+        local_self_host=True,
+        rejection_reason="REJECTED: Non-commercial CC-BY-NC-4.0 license prohibits commercial business usage.",
+    ),
+    OpenSourceModelSpec(
+        model_id="coqui/XTTS-v2",
+        category="tts",
+        license_name="CPML (Non-Commercial)",
+        commercial_use_allowed=False,
+        fine_tuning_allowed=False,
+        languages=("en-IN", "hi-IN"),
+        disk_gb=1.8,
+        min_ram_gb=6,
+        recommended_vram_gb=4,
+        local_self_host=True,
+        rejection_reason="REJECTED: CPML prohibits commercial use and lacks Marathi/Telugu support.",
+    ),
+    OpenSourceModelSpec(
+        model_id="google/gemma-3-4b-it (gemma3:4b via Ollama)",
+        category="llm",
+        license_name="Google Gemma Terms of Use",
+        commercial_use_allowed=True,
+        fine_tuning_allowed=True,
+        languages=("mr-IN", "te-IN", "en-IN", "hi-IN"),
+        disk_gb=3.4,
+        min_ram_gb=6,
+        recommended_vram_gb=4,
+        local_self_host=True,
+        notes="Installed default local LLM (3.9B Q4_K_M): splits ~1.60 GB VRAM + ~1.88 GB system RAM on 4 GB RTX 3050; commercial use and derivatives permitted under Google Gemma Terms of Use + Prohibited Use Policy; uses prompt-based JSON tool calling fallback.",
+    ),
+    OpenSourceModelSpec(
+        model_id="Qwen/Qwen2.5-1.5B-Instruct (qwen2.5:1.5b via Ollama)",
+        category="llm",
+        license_name="Apache-2.0",
+        commercial_use_allowed=True,
+        fine_tuning_allowed=True,
+        languages=("mr-IN", "te-IN", "en-IN", "hi-IN"),
+        disk_gb=0.99,
+        min_ram_gb=4,
+        recommended_vram_gb=2,
+        local_self_host=True,
+        notes="Installed primary local LLM: fits 100% inside 4 GB RTX 3050 VRAM (1.09 GB loaded) with native Ollama tool calling and fast response.",
+    ),
+    OpenSourceModelSpec(
+        model_id="Qwen/Qwen3-4B (qwen3:4b via Ollama)",
+        category="llm",
+        license_name="Apache-2.0",
+        commercial_use_allowed=True,
+        fine_tuning_allowed=True,
+        languages=("mr-IN", "te-IN", "en-IN", "hi-IN"),
+        disk_gb=3.01,
+        min_ram_gb=6,
+        recommended_vram_gb=4,
+        local_self_host=True,
+        notes="Evaluated local LLM; splits 2.18 GB VRAM + 0.83 GB RAM and incurs forced <think> reasoning latency (~15 tok/s).",
+    ),
+    OpenSourceModelSpec(
+        model_id="Qwen/Qwen2.5-3B-Instruct",
+        category="llm",
+        license_name="Qwen Research License (Non-Commercial)",
+        commercial_use_allowed=False,
+        fine_tuning_allowed=False,
+        languages=("mr-IN", "te-IN", "en-IN", "hi-IN"),
+        disk_gb=2.0,
+        min_ram_gb=4,
+        recommended_vram_gb=4,
+        local_self_host=True,
+        rejection_reason="REJECTED: Qwen2.5-3B carries the restrictive Qwen Research License rather than Apache-2.0.",
+    ),
+    OpenSourceModelSpec(
+        model_id="Qwen/Qwen2.5-7B-Instruct (via Ollama)",
+        category="llm",
+        license_name="Apache-2.0",
+        commercial_use_allowed=True,
+        fine_tuning_allowed=True,
+        languages=("mr-IN", "te-IN", "en-IN", "hi-IN"),
+        disk_gb=4.7,
+        min_ram_gb=8,
+        recommended_vram_gb=6,
+        local_self_host=True,
+        notes="Optional larger local LLM; overflows 4 GB VRAM and spills to system RAM (~6.5-8 GB needed).",
+    ),
+]
+
+
+def list_approved_commercial_models() -> list[OpenSourceModelSpec]:
+    return [m for m in VERIFIED_MODEL_CATALOG if m.commercial_use_allowed and not m.rejection_reason]

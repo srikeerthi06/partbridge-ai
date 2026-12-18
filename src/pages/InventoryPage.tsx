@@ -22,10 +22,13 @@ const emptyForm = {
   partNumber: '',
   brand: '',
   category: 'Bearings',
+  compatibleModelsText: '',
+  grade: 'unspecified' as 'oem' | 'genuine' | 'aftermarket' | 'refurbished' | 'unspecified',
+  listed: true,
   description: '',
   specifications: '',
   availableQuantity: 0,
-  unitPrice: 0,
+  unitPrice: 1,
   currency: 'INR',
   leadTimeDays: 0,
   minOrderQty: 1,
@@ -59,6 +62,9 @@ export const InventoryPage: React.FC = () => {
         leadTimeDays: record.leadTimeDays ?? 0,
         minOrderQty: 1,
         deliveryInfo: record.deliveryInfo || '',
+        compatibleModels: Array.isArray(record.compatibleModels) ? record.compatibleModels : [],
+        grade: record.grade || 'unspecified',
+        listed: record.listed !== false,
         freshnessStatus: 'Live Backend' as InventoryItem['freshnessStatus'],
         supplierId: auth.currentUser?.uid || '',
         supplierName: profile?.companyName || 'Your Company',
@@ -112,6 +118,9 @@ export const InventoryPage: React.FC = () => {
       partNumber: item.partNumber,
       brand: item.brand,
       category: item.category,
+      compatibleModelsText: (item.compatibleModels || []).join(', '),
+      grade: item.grade || 'unspecified',
+      listed: item.listed !== false,
       description: item.description,
       specifications: item.specifications,
       availableQuantity: item.availableQuantity,
@@ -127,6 +136,10 @@ export const InventoryPage: React.FC = () => {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    const compatibleModels = form.compatibleModelsText
+      .split(',')
+      .map((model) => model.trim())
+      .filter(Boolean);
     try {
       await upsertInventoryItem({
         ...(editingItem ? { itemId: editingItem.id } : { idempotencyKey: crypto.randomUUID() }),
@@ -134,14 +147,15 @@ export const InventoryPage: React.FC = () => {
         partNumber: form.partNumber,
         brand: form.brand,
         category: form.category,
+        compatibleModels,
         specifications: form.specifications || form.description,
         quantity: form.availableQuantity,
         unitPrice: form.unitPrice,
         currency: form.currency as 'INR' | 'USD' | 'EUR',
-        grade: 'unspecified',
+        grade: form.grade,
         leadTimeDays: form.leadTimeDays,
         deliveryInfo: form.deliveryInfo,
-        listed: true,
+        listed: form.listed,
         status: 'active',
       });
       await refreshInventory();
@@ -233,7 +247,7 @@ export const InventoryPage: React.FC = () => {
       <GlassCard glowColor="emerald" className="p-4 flex items-start gap-3">
         <Info className="w-4 h-4 text-[#22C98A] shrink-0 mt-0.5" />
         <p className="text-xs text-[#9AA9C2] leading-relaxed">
-          <strong className="text-[#22C98A]">Private supplier inventory:</strong> Records load from the authenticated supplier tenant through Cloud Functions. Exact price and stock are not exposed in public catalogue search.
+          <strong className="text-[#22C98A]">Private inventory:</strong> Only your company can see exact unit prices and stock counts. Public catalogue search displays availability status only.
         </p>
       </GlassCard>
       {loadError && <p role="alert" className="text-xs text-rose-300">{loadError}</p>}
@@ -267,7 +281,7 @@ export const InventoryPage: React.FC = () => {
         </div>
       </div>
 
-      {loadingInventory ? <p className="py-8 text-center text-sm text-slate-400">Loading your secure inventory…</p> : (
+      {loadingInventory ? <p className="py-8 text-center text-sm text-slate-400">Loading inventory…</p> : (
         <InventoryTable
           items={filtered}
           onEdit={openEdit}
@@ -275,7 +289,7 @@ export const InventoryPage: React.FC = () => {
             const item = inventory.find((entry) => entry.id === id);
             if (!item) return;
             try {
-              await upsertInventoryItem({ itemId: id, productName: item.productName, partNumber: item.partNumber, brand: item.brand, category: item.category, specifications: item.specifications, quantity: item.availableQuantity, unitPrice: item.unitPrice, currency: item.currency as 'INR' | 'USD' | 'EUR', grade: 'unspecified', leadTimeDays: item.leadTimeDays ?? 2, listed: false, status: 'archived' });
+              await upsertInventoryItem({ itemId: id, productName: item.productName, partNumber: item.partNumber, brand: item.brand, category: item.category, compatibleModels: item.compatibleModels || [], specifications: item.specifications, quantity: item.availableQuantity, unitPrice: item.unitPrice, currency: item.currency as 'INR' | 'USD' | 'EUR', grade: item.grade || 'unspecified', leadTimeDays: item.leadTimeDays ?? 2, deliveryInfo: item.deliveryInfo, listed: false, status: 'archived' });
               await refreshInventory();
               showToast('Product archived in your secure inventory.');
             } catch (error) { showToast(error instanceof Error ? error.message : 'Unable to archive product.'); }
@@ -284,7 +298,7 @@ export const InventoryPage: React.FC = () => {
             const item = inventory.find((entry) => entry.id === id);
             if (!item) return;
             try {
-              await upsertInventoryItem({ itemId: id, productName: item.productName, partNumber: item.partNumber, brand: item.brand, category: item.category, specifications: item.specifications, quantity: Math.max(0, item.availableQuantity + delta), unitPrice: item.unitPrice, currency: item.currency as 'INR' | 'USD' | 'EUR', grade: 'unspecified', leadTimeDays: item.leadTimeDays ?? 2, listed: true, status: 'active' });
+              await upsertInventoryItem({ itemId: id, productName: item.productName, partNumber: item.partNumber, brand: item.brand, category: item.category, compatibleModels: item.compatibleModels || [], specifications: item.specifications, quantity: Math.max(0, item.availableQuantity + delta), unitPrice: item.unitPrice, currency: item.currency as 'INR' | 'USD' | 'EUR', grade: item.grade || 'unspecified', leadTimeDays: item.leadTimeDays ?? 2, deliveryInfo: item.deliveryInfo, listed: item.listed !== false, status: 'active' });
               await refreshInventory();
             } catch (error) { showToast(error instanceof Error ? error.message : 'Unable to update stock.'); }
           }}
@@ -295,8 +309,8 @@ export const InventoryPage: React.FC = () => {
       <Modal
         isOpen={modalOpen}
         onClose={() => setModalOpen(false)}
-        title={editingItem ? `Edit ${editingItem.partNumber}` : 'Add Spare Part to Secure Inventory'}
-        subtitle="Changes are saved to your authenticated supplier tenant"
+        title={editingItem ? `Edit ${editingItem.partNumber}` : 'Add Spare Part to Inventory'}
+        subtitle="Saved directly to your company inventory"
         maxWidth="max-w-2xl"
       >
         <form onSubmit={handleSave} className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
@@ -406,6 +420,38 @@ export const InventoryPage: React.FC = () => {
               className="w-full rounded-xl border border-white/15 bg-[#070B16] px-3 py-2.5 text-[#F5F7FF] focus:border-[#00D5FF] focus:outline-none"
             />
           </div>
+          <div className="sm:col-span-2">
+            <label className="block text-[#9AA9C2] mb-1">Compatible Machine Models (comma separated)</label>
+            <input
+              type="text"
+              value={form.compatibleModelsText}
+              onChange={(e) => setForm({ ...form, compatibleModelsText: e.target.value })}
+              placeholder="e.g. HAAS-VF2, MAZAK-VCN530"
+              className="w-full rounded-xl border border-white/15 bg-[#070B16] px-3 py-2.5 font-mono-tech text-[#F5F7FF] focus:border-[#00D5FF] focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="block text-[#9AA9C2] mb-1">Part Grade</label>
+            <select
+              value={form.grade}
+              onChange={(e) => setForm({ ...form, grade: e.target.value as typeof form.grade })}
+              className="w-full rounded-xl border border-white/15 bg-[#070B16] px-3 py-2.5 text-[#F5F7FF] focus:border-[#00D5FF] focus:outline-none"
+            >
+              <option value="oem">OEM</option>
+              <option value="genuine">Genuine</option>
+              <option value="aftermarket">Aftermarket</option>
+              <option value="refurbished">Refurbished</option>
+              <option value="unspecified">Unspecified</option>
+            </select>
+          </div>
+          <label className="flex items-center gap-2 rounded-xl border border-white/15 bg-[#070B16] px-3 py-2.5 text-[#F5F7FF] self-end cursor-pointer">
+            <input
+              type="checkbox"
+              checked={form.listed}
+              onChange={(e) => setForm({ ...form, listed: e.target.checked })}
+            />
+            <span>List in public buyer catalogue</span>
+          </label>
           <div className="sm:col-span-2">
             <label className="block text-[#9AA9C2] mb-1">Technical Specifications</label>
             <input

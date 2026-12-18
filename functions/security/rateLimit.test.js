@@ -27,7 +27,8 @@ test("Rate-limit policies have the expected protective defaults", () => {
   assert.equal(RATE_LIMIT_POLICIES.enquiry_create.maxRequests, 10);
   assert.equal(RATE_LIMIT_POLICIES.quotation_create.maxRequests, 20);
   assert.equal(RATE_LIMIT_POLICIES.supplier_call.maxRequests, 5);
-  assert.equal(RATE_LIMIT_POLICIES.conversation_send.maxRequests, 30);
+  assert.equal(RATE_LIMIT_POLICIES.conversation_manage.maxRequests, 60);
+  assert.equal(RATE_LIMIT_POLICIES.conversation_send.maxRequests, 120);
 });
 
 test("Allows requests within the AI agent limit", async () => {

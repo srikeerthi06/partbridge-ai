@@ -37,6 +37,11 @@ Thumbs.db
 .venv/
 venv/
 agents/.venv/
+agents/.venv-voice/
+agents/models/
+agents/bin/
+pre-adk-fixture-fix-*/
+pre-fix-backup-*/
 
 # Python cache and compiled files
 __pycache__/
@@ -54,6 +59,11 @@ functions-debug.txt
 .venv/
 venv/
 agents/.venv/
+agents/.venv-voice/
+agents/models/
+agents/bin/
+pre-adk-fixture-fix-*/
+pre-fix-backup-*/
 
 # Python cache
 __pycache__/

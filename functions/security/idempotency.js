@@ -16,7 +16,11 @@ const IDEMPOTENCY_ACTIONS = Object.freeze([
   "marketplace_listing_publish",
   "inventory_update",
   "quotation_request",
+  "quotation_respond",
   "order_create",
+  "order_request_create",
+  "order_approve",
+  "order_call_authorize",
 ]);
 
 /**

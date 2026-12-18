@@ -1,0 +1,24 @@
+{
+  "functions": [
+    {
+      "source": "functions",
+      "codebase": "default",
+      "disallowLegacyRuntimeConfig": true
+    }
+  ],
+  "emulators": {
+    "auth": { "port": 19099 },
+    "firestore": { "port": 18080 },
+    "functions": { "port": 15001 },
+    "storage": { "port": 19199 },
+    "ui": { "enabled": false },
+    "singleProjectMode": true
+  },
+  "firestore": {
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
+  },
+  "storage": {
+    "rules": "storage.rules"
+  }
+}

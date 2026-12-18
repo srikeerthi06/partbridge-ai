@@ -6,6 +6,7 @@ import { StatsCard } from '../components/StatsCard';
 import { GlassCard } from '../components/GlassCard';
 import { useAuth } from '../context/AuthContext';
 import { listSupplierInventory, listTenantRecords, type TenantRecord } from '../firebase/functions';
+import { getProcurementStatusMeta } from '../utils/orderWorkflow';
 
 type SupplierQuote = TenantRecord & {
   quoteId?: string;
@@ -19,6 +20,7 @@ type SupplierQuote = TenantRecord & {
 
 type SupplierOrder = TenantRecord & {
   orderId?: string;
+  buyerOrderRef?: string;
   productName?: string;
   partNumber?: string;
   quantity?: number;
@@ -72,13 +74,19 @@ export const SupplierDashboard: React.FC = () => {
   const totalUnits = inventory.reduce((sum, item) => sum + item.quantity, 0);
   const pendingRfqs = quotations.filter((item) => item.status === 'requested');
   const issuedQuotes = quotations.filter((item) => item.status === 'issued');
-  const pendingOrders = orders.filter((item) => item.status === 'pending_supplier_acceptance');
+  const expiredQuotes = quotations.filter((item) => item.status === 'expired');
+  const pendingOrders = orders.filter((item) =>
+    item.status === 'pending_supplier_acceptance' ||
+    item.status === 'awaiting_approval' ||
+    item.status === 'request_submitted' ||
+    item.status === 'supplier_contacted',
+  );
 
   return (
-    <DashboardLayout title="Supplier Command Center">
+    <DashboardLayout title="Supplier Dashboard">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <span className="text-[11px] font-mono-tech uppercase tracking-wider text-[#B197FF]">{profile?.companyName || 'Supplier Workspace'} • AUTHENTICATED SUPPLIER</span>
+          <span className="text-[11px] font-mono-tech uppercase tracking-wider text-[#B197FF]">{profile?.companyName || 'Supplier Workspace'} • SUPPLIER ACCOUNT</span>
           <h2 className="text-2xl font-bold font-display text-[#F5F7FF] mt-0.5">Supplier Operations & Inventory</h2>
         </div>
         <div className="flex flex-wrap gap-2.5">
@@ -88,20 +96,15 @@ export const SupplierDashboard: React.FC = () => {
       </div>
 
       {error && <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs text-rose-200">{error}</div>}
-      {loading && <p className="text-xs text-[#9AA9C2]">Loading your private supplier records…</p>}
+      {loading && <p className="text-xs text-[#9AA9C2]">Loading your company records…</p>}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         <StatsCard label="Products" value={inventory.length} icon={Package} accent="blue" helper="Your private inventory"/>
         <StatsCard label="Available Stock" value={totalUnits} icon={Boxes} accent="cyan" helper="Units across active records"/>
         <StatsCard label="Pending RFQs" value={pendingRfqs.length} icon={Inbox} accent="violet" helper="Awaiting your response"/>
-        <StatsCard label="Issued Offers" value={issuedQuotes.length} icon={FileText} accent="emerald" helper="Supplier-confirmed quotations"/>
+        <StatsCard label="Issued Offers" value={issuedQuotes.length} icon={FileText} accent="emerald" helper={`${expiredQuotes.length} expired`}/>
         <StatsCard label="Pending Orders" value={pendingOrders.length} icon={ShoppingBag} accent="amber" helper="Awaiting supplier acceptance"/>
       </div>
-
-      <GlassCard glowColor="violet" className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-start gap-3"><div className="rounded-xl bg-[#875BFF]/15 p-3"><Bot className="w-6 h-6 text-[#B197FF]"/></div><div><h3 className="text-sm font-bold text-[#F5F7FF]">Supplier AI Agent</h3><p className="text-xs text-[#9AA9C2] mt-1">The authenticated agent can search your private inventory and assist with your own quotation records. Automatic phone calls and automatic order acceptance are not enabled.</p></div></div>
-        <Link to="/supplier/agent" className="shrink-0 rounded-xl bg-[#875BFF] px-4 py-2.5 text-xs font-semibold text-white">Open Agent</Link>
-      </GlassCard>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <GlassCard className="p-5 space-y-3">
@@ -119,7 +122,10 @@ export const SupplierDashboard: React.FC = () => {
 
       <GlassCard className="p-5 space-y-3">
         <div className="flex items-center justify-between"><h3 className="text-sm font-bold text-[#F5F7FF]">Recent orders</h3><Link to="/supplier/orders" className="text-xs text-[#00D5FF] hover:underline">View orders</Link></div>
-        {orders.slice(0, 4).map((item) => <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#0C1324] p-3"><div><p className="text-xs font-semibold text-[#F5F7FF]">{item.productName || 'Order'} ({item.partNumber || '—'})</p><p className="text-[11px] text-[#9AA9C2] mt-1">{item.buyerCompanyName || 'Buyer'} • Qty {item.quantity ?? '—'}</p></div><span className="text-[10px] uppercase text-[#00D5FF]">{item.status.replaceAll('_', ' ')}</span></div>)}
+        {orders.slice(0, 4).map((item) => {
+          const statusMeta = getProcurementStatusMeta(item.status);
+          return <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#0C1324] p-3"><div><p className="text-xs font-semibold text-[#F5F7FF]">{item.buyerOrderRef ? `${item.buyerOrderRef} · ` : ''}{item.productName || 'Order'} ({item.partNumber || '—'})</p><p className="text-[11px] text-[#9AA9C2] mt-1">{item.buyerCompanyName || 'Buyer'} • Qty {item.quantity ?? '—'}</p></div><span className={`rounded-full border px-2 py-0.5 text-[10px] uppercase ${statusMeta.badgeClass}`}>{statusMeta.label}</span></div>;
+        })}
         {orders.length === 0 && <p className="text-xs text-[#9AA9C2] py-4">No orders yet.</p>}
       </GlassCard>
     </DashboardLayout>

@@ -1,4 +1,4 @@
-import React, { ReactNode } from 'react';
+import React, { ReactNode, useEffect } from 'react';
 import {
   BrowserRouter,
   Navigate,
@@ -9,6 +9,9 @@ import {
 } from 'react-router-dom';
 
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { LanguageProvider } from './context/LanguageContext';
+import { BuyerLocationProvider } from './context/BuyerLocationContext';
+import { ThemeProvider } from './context/ThemeContext';
 
 import { LandingPage } from './pages/LandingPage';
 import { LoginPage } from './pages/LoginPage';
@@ -90,11 +93,50 @@ function ProtectedRoute({
   return children ? <>{children}</> : <Outlet />;
 }
 
+function AssistantWidgetController(): null {
+  const location = useLocation();
+  const hideFloatingAssistant = location.pathname === '/buyer';
+
+  useEffect(() => {
+    document.body.dataset.route = location.pathname;
+    document.body.classList.toggle('hide-floating-assistant', hideFloatingAssistant);
+  }, [hideFloatingAssistant, location.pathname]);
+
+  useEffect(() => {
+    const tagInjectedWidgetNodes = () => {
+      for (const child of Array.from(document.body.children)) {
+        if (!(child instanceof HTMLElement) || child.id === 'root') continue;
+        const idAndClass = `${child.id} ${typeof child.className === 'string' ? child.className : ''}`.toLowerCase();
+        const hasOmniFrame = Boolean(child.querySelector('iframe[src*="omnidim"]'));
+        const isWidgetEl =
+          idAndClass.includes('omnidim') ||
+          idAndClass.includes('omnidimension') ||
+          (child.tagName === 'IFRAME' && (child as HTMLIFrameElement).src.includes('omnidim')) ||
+          hasOmniFrame;
+        if (isWidgetEl) {
+          child.setAttribute('data-partbridge-floating-assistant', 'true');
+        }
+      }
+    };
+
+    tagInjectedWidgetNodes();
+    const observer = new MutationObserver(() => tagInjectedWidgetNodes());
+    observer.observe(document.body, { childList: true });
+    return () => observer.disconnect();
+  }, []);
+
+  return null;
+}
+
 export function App() {
   return (
-    <AuthProvider>
-        <BrowserRouter>
-          <Routes>
+    <ThemeProvider>
+      <AuthProvider>
+        <LanguageProvider>
+          <BuyerLocationProvider>
+            <BrowserRouter>
+            <AssistantWidgetController />
+            <Routes>
             {/* Public Routes */}
             <Route path="/" element={<LandingPage />} />
             <Route path="/login" element={<LoginPage />} />
@@ -169,9 +211,7 @@ export function App() {
               />
               <Route
                 path="conversations"
-                element={
-                  <EnquiriesPage role="supplier" view="conversations" />
-                }
+                element={<Navigate to="/supplier/agent" replace />}
               />
             </Route>
 
@@ -190,8 +230,11 @@ export function App() {
 
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
-        </BrowserRouter>
+          </BrowserRouter>
+        </BuyerLocationProvider>
+      </LanguageProvider>
     </AuthProvider>
+    </ThemeProvider>
   );
 }
 
