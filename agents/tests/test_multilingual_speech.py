@@ -129,6 +129,7 @@ def test_local_ollama_mode_and_realtime_audio_bridge_contract(api_env, monkeypat
     assert {s["function"]["name"] for s in supplier_schemas} == {
         "list_own_inventory", "search_own_inventory",
         "list_my_quotations_and_orders", "prepare_quotation_draft",
+        "list_incoming_supplier_calls",
     }
 
     # In ollama mode with unreachable runtime, /v1/chat must fail closed (503) and NEVER fall back to Gemini.

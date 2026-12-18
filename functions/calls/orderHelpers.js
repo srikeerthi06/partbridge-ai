@@ -117,6 +117,9 @@ function sanitizeExtendedExtractedData(rawExtracted) {
       Number.isFinite(ext.unitPrice) && ext.unitPrice > 0 ?
       Math.round(ext.unitPrice * 100) / 100 : null,
     currency: optionalString(ext.currency, "currency", 10) || "INR",
+    bulkPricing: optionalString(ext.bulkPricing, "bulkPricing", 160) ||
+      "unknown",
+    moq: Number.isInteger(ext.moq) && ext.moq >= 1 ? ext.moq : null,
     deliveryTimeDays: Number.isInteger(ext.deliveryTimeDays) &&
       ext.deliveryTimeDays >= 0 ? ext.deliveryTimeDays : null,
     deliveryCharges: typeof ext.deliveryCharges === "number" &&
@@ -127,6 +130,8 @@ function sanitizeExtendedExtractedData(rawExtracted) {
     warranty: optionalString(ext.warranty, "warranty", 160) || "unknown",
     returnPolicy: optionalString(
         ext.returnPolicy, "returnPolicy", 160) || "unknown",
+    paymentTerms: optionalString(
+        ext.paymentTerms, "paymentTerms", 160) || "unknown",
     deliveryEstimate: optionalString(
         ext.deliveryEstimate, "deliveryEstimate", 160) || "unknown",
     supplierDecision: optionalString(
@@ -134,6 +139,8 @@ function sanitizeExtendedExtractedData(rawExtracted) {
     validityNote: optionalString(ext.validityNote, "validityNote", 120) || "",
     supplierNotes: optionalString(
         ext.supplierNotes, "supplierNotes", 500) || "",
+    supplierRemarks: optionalString(
+        ext.supplierRemarks, "supplierRemarks", 500) || "",
     informationSource: "phone_call_unconfirmed",
   };
 }

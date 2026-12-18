@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import uuid
 from typing import Any, Optional
 from urllib.parse import parse_qs, urlparse
@@ -25,7 +26,11 @@ from .provider import (
     TelephonyProvider,
     TelephonyProviderError,
 )
-from .voice_agent import _OPT_OUT_RE
+from .voice_agent import (
+    _OPT_OUT_RE,
+    build_omnidimension_call_variables,
+    sanitize_custom_variables,
+)
 
 OMNIDIMENSION_EXTRACTION_SCHEMA: list[dict[str, str]] = [
     {"key": "requested_part_number", "prompt": "Part number confirmed by the supplier or 'unknown'."},
@@ -35,12 +40,17 @@ OMNIDIMENSION_EXTRACTION_SCHEMA: list[dict[str, str]] = [
     {"key": "part_grade", "prompt": "Part type stated: oem, aftermarket, genuine, refurbished, or unknown."},
     {"key": "condition", "prompt": "Part condition stated: new, used, refurbished, or unknown."},
     {"key": "unit_price", "prompt": "Numeric unit price in currency stated, or null if unquoted."},
+    {"key": "bulk_pricing", "prompt": "Bulk/tier pricing details stated by supplier or 'unknown'."},
+    {"key": "minimum_order_quantity", "prompt": "Minimum order quantity (MOQ) integer stated, or null."},
     {"key": "taxes", "prompt": "Tax details such as GST percentage stated, or 'unknown'."},
     {"key": "shipping_charges", "prompt": "Numeric shipping or freight charge stated, or null if not stated."},
     {"key": "total_estimated_price", "prompt": "Numeric total estimated price if stated, or null."},
     {"key": "warranty", "prompt": "Warranty terms stated by the supplier, or 'unknown'."},
     {"key": "return_policy", "prompt": "Return policy stated by the supplier, or 'unknown'."},
+    {"key": "payment_terms", "prompt": "Payment terms stated by supplier (e.g. Advance, Net 30) or 'unknown'."},
     {"key": "delivery_estimate", "prompt": "Delivery lead time/estimate stated by the supplier, or 'unknown'."},
+    {"key": "delivery_time_days", "prompt": "Numeric delivery lead time in days (integer), or null if not stated."},
+    {"key": "supplier_remarks", "prompt": "Additional remarks stated by supplier, or 'unknown'."},
     {"key": "supplier_acceptance", "prompt": "Whether the supplier can supply: willing_to_supply, rejected, or unknown."},
 ]
 
@@ -119,6 +129,11 @@ def _normalize_transcript(raw_conv: Any) -> Optional[str]:
 
 def parse_omnidimension_extraction(payload: dict[str, Any]) -> dict[str, Any]:
     """Normalize OmniDimension post-call summary & extracted variables safely without guessing missing values."""
+    if isinstance(payload, dict) and not (payload.get("extracted_variables") or payload.get("extracted_information") or payload.get("extracted") or payload.get("summary") or payload.get("call_summary")):
+        for _wrap in ("data", "call_log", "call"):
+            if isinstance(payload.get(_wrap), dict):
+                payload = {**payload, **payload[_wrap]}
+                break
     raw_vars = (
         payload.get("extracted_variables")
         or payload.get("extracted_information")
@@ -159,10 +174,18 @@ def parse_omnidimension_extraction(payload: dict[str, Any]) -> dict[str, Any]:
 
     delivery_est = _clean_text(raw_vars.get("delivery_estimate"), "unknown")
     delivery_days = _clean_int(raw_vars.get("delivery_time_days"))
+    if delivery_days is None and delivery_est != "unknown":
+        _m_day = re.search(r"(\d+)\s*(?:day|days|d\b)", delivery_est, re.I)
+        _m_wk = re.search(r"(\d+)\s*(?:week|weeks)\b", delivery_est, re.I)
+        if _m_day:
+            delivery_days = int(_m_day.group(1))
+        elif _m_wk:
+            delivery_days = int(_m_wk.group(1)) * 7
 
     unit_price = _clean_float(raw_vars.get("unit_price"), allow_zero=False)
     avail_qty = _clean_int(raw_vars.get("available_quantity"))
-    shipping = _clean_float(raw_vars.get("shipping_charges"), allow_zero=True)
+    _raw_ship = raw_vars.get("shipping_charges") if raw_vars.get("shipping_charges") is not None else raw_vars.get("shipping_cost")
+    shipping = _clean_float(_raw_ship, allow_zero=True)
     total_est = _clean_float(raw_vars.get("total_estimated_price"), allow_zero=False)
 
     summary = str(payload.get("summary") or payload.get("call_summary") or "").strip()
@@ -183,16 +206,20 @@ def parse_omnidimension_extraction(payload: dict[str, Any]) -> dict[str, Any]:
             "condition": raw_cond,
             "unitPrice": unit_price,
             "currency": _clean_text(raw_vars.get("currency"), "INR").upper()[:10],
+            "bulkPricing": _clean_text(raw_vars.get("bulk_pricing"), "unknown"),
+            "moq": _clean_int(raw_vars.get("minimum_order_quantity") or raw_vars.get("moq")),
             "deliveryTimeDays": delivery_days,
             "deliveryCharges": shipping,
             "totalEstimatedPrice": total_est,
             "taxInfo": _clean_text(raw_vars.get("taxes"), "unknown"),
             "warranty": _clean_text(raw_vars.get("warranty"), "unknown"),
             "returnPolicy": _clean_text(raw_vars.get("return_policy"), "unknown"),
+            "paymentTerms": _clean_text(raw_vars.get("payment_terms"), "unknown"),
             "deliveryEstimate": delivery_est,
             "supplierDecision": supplier_decision,
             "validityNote": _clean_text(raw_vars.get("validity_note"), "unknown"),
-            "supplierNotes": _clean_text(raw_vars.get("supplier_notes"), ""),
+            "supplierNotes": _clean_text(raw_vars.get("supplier_notes") or raw_vars.get("supplier_remarks"), ""),
+            "supplierRemarks": _clean_text(raw_vars.get("supplier_remarks") or raw_vars.get("supplier_notes"), ""),
             "informationSource": "phone_call_unconfirmed",
         },
     }
@@ -246,23 +273,41 @@ class OmniDimensionProvider(TelephonyProvider):
         if req.require_test_allowlist or get_test_call_allowlist_number():
             assert_real_call_allowed(req.to_number)
 
+        validated_context = build_omnidimension_call_variables(
+            buyer_uid=req.buyer_uid,
+            buyer_name=req.buyer_name,
+            buyer_company=req.buyer_company_name,
+            buyer_email=req.buyer_email,
+            buyer_phone=req.buyer_phone,
+            buyer_location=req.buyer_location,
+            supplier_company=req.supplier_company_name,
+            product_id=req.product_id,
+            enquiry_id=req.enquiry_id,
+            calling_session_id=req.session_id or "",
+            product_name=req.product_name,
+            part_number=req.part_number,
+            machine_model=req.machine_model,
+            brand=req.brand,
+            quantity=req.quantity,
+            product_description=req.product_description,
+            specifications=req.specifications,
+            delivery_location=req.delivery_location,
+            required_by_date=req.required_by_date,
+            language=req.language,
+            call_purpose=req.call_purpose,
+        )
         body: dict[str, Any] = {
             "agent_id": self._parsed_agent_id(),
             "to_number": req.to_number,
-            "call_context": {
-                "supplier_company": req.supplier_company_name,
-                "product_name": req.product_name,
-                "part_number": req.part_number,
-                "brand": req.brand,
-                "machine_model": req.machine_model,
-                "quantity": req.quantity,
-                "language": req.language,
-                "call_purpose": req.call_purpose,
-            },
+            "call_context": validated_context,
+            "custom_variables": validated_context,
             "metadata": {
                 "call_id": req.call_id,
                 "batch_id": req.batch_id,
                 "session_id": req.session_id or "",
+                "buyer_uid": req.buyer_uid or "",
+                "enquiry_id": req.enquiry_id or "",
+                "product_id": req.product_id or "",
                 "idempotency_key": req.idempotency_key,
             },
         }
@@ -303,8 +348,12 @@ class OmniDimensionProvider(TelephonyProvider):
             return resp.json() if resp.content else {}
 
         data = await asyncio.to_thread(_post)
+        _inner = data.get("data") if isinstance(data, dict) and isinstance(data.get("data"), dict) else (data if isinstance(data, dict) else {})
         sid = str(
-            data.get("call_sid")
+            _inner.get("call_sid")
+            or _inner.get("call_log_id")
+            or _inner.get("id")
+            or data.get("call_sid")
             or data.get("call_log_id")
             or data.get("id")
             or f"omni-{uuid.uuid4().hex[:12]}"
@@ -316,6 +365,45 @@ class OmniDimensionProvider(TelephonyProvider):
             is_demo=False,
             raw_metadata={"dispatchAccepted": True, "agentRef": str(self._agent_id)},
         )
+
+    async def create_web_voice_session(self, *, custom_variables: dict[str, Any]) -> dict[str, Any]:
+        """Create an authenticated OmniDimension Web SDK voice session with sanitized custom_variables."""
+        self._require_configured()
+        clean_vars = sanitize_custom_variables(custom_variables)
+        session_url = os.getenv(
+            "OMNIDIMENSION_SESSION_URL",
+            f"{self._api_base}/sessions",
+        ).strip()
+        payload = {
+            "agent_id": self._parsed_agent_id(),
+            "type": "voice",
+            "custom_variables": clean_vars,
+        }
+
+        def _post() -> dict[str, Any]:
+            resp = requests.post(
+                session_url,
+                headers={
+                    "Authorization": f"Bearer {self._api_key}",
+                    "Content-Type": "application/json",
+                },
+                json=payload,
+                timeout=15,
+            )
+            if resp.status_code >= 400:
+                raise TelephonyProviderError(
+                    f"OmniDimension session HTTP {resp.status_code}",
+                    retryable=resp.status_code == 429 or resp.status_code >= 500,
+                    status_code=resp.status_code,
+                )
+            return resp.json() if resp.content else {}
+
+        data = await asyncio.to_thread(_post)
+        return {
+            "wsUrl": str(data.get("ws_url") or data.get("wsUrl") or ""),
+            "sessionId": str(data.get("session_id") or data.get("id") or f"omni-web-{uuid.uuid4().hex[:12]}"),
+            "customVariablesApplied": clean_vars,
+        }
 
     async def cancel_call(self, provider_call_id: str) -> bool:
         """OmniDimension REST docs verified in Stage 2 do not expose a live hangup DELETE endpoint; fail safely."""
@@ -387,8 +475,10 @@ class OmniDimensionProvider(TelephonyProvider):
         return False
 
     def parse_webhook_event(self, payload: dict[str, Any]) -> ProviderWebhookEvent:
+        if isinstance(payload, dict) and isinstance(payload.get("data"), dict) and not payload.get("status"):
+            payload = {**payload, **payload["data"]}
         meta = payload.get("metadata") if isinstance(payload.get("metadata"), dict) else {}
-        raw_status = str(payload.get("status") or "failed").strip().lower()
+        raw_status = str(payload.get("status") or payload.get("call_status") or "failed").strip().lower()
         status = _STATUS_MAP.get(raw_status, "failed")
         provider_call_id = str(
             payload.get("call_sid")
@@ -406,7 +496,7 @@ class OmniDimensionProvider(TelephonyProvider):
             or f"omni-{provider_call_id or call_id}-{raw_status}"
         ).strip()
         try:
-            duration = max(0, int(payload.get("duration") or payload.get("duration_seconds") or 0))
+            duration = max(0, int(payload.get("duration") or payload.get("duration_seconds") or payload.get("call_duration") or payload.get("conversation_duration") or 0))
         except (TypeError, ValueError):
             duration = 0
         # Normalize event_id stably per call + status (no raw JSON dump in event ID).

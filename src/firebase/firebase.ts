@@ -54,17 +54,25 @@ if (!import.meta.env.DEV && siteKey) {
 export const auth = getAuth(app);
 export const db = getFirestore(app);
 export const storage = getStorage(app);
-if (import.meta.env.DEV) {
+
+const useEmulators =
+  import.meta.env.DEV &&
+  import.meta.env.VITE_USE_FIREBASE_EMULATOR !== "false";
+
+const globalForEmulators = globalThis as typeof globalThis & {
+  __pbEmulatorsConnected?: boolean;
+};
+
+if (useEmulators && !globalForEmulators.__pbEmulatorsConnected) {
+  globalForEmulators.__pbEmulatorsConnected = true;
+
+  const authPort = Number(import.meta.env.VITE_FIREBASE_AUTH_EMULATOR_PORT || 9099);
+  const firestorePort = Number(import.meta.env.VITE_FIREBASE_FIRESTORE_EMULATOR_PORT || 8080);
   const storagePort = Number(import.meta.env.VITE_FIREBASE_STORAGE_EMULATOR_PORT || 9199);
+
+  connectAuthEmulator(auth, `http://127.0.0.1:${authPort}`, { disableWarnings: true });
+  connectFirestoreEmulator(db, "127.0.0.1", firestorePort);
   connectStorageEmulator(storage, "127.0.0.1", storagePort);
 }
 
-if (import.meta.env.DEV) {
-  const authPort = Number(import.meta.env.VITE_FIREBASE_AUTH_EMULATOR_PORT || 9099);
-  const firestorePort = Number(import.meta.env.VITE_FIREBASE_FIRESTORE_EMULATOR_PORT || 8080);
-  connectAuthEmulator(auth, `http://127.0.0.1:${authPort}`, { disableWarnings: true });
-  connectFirestoreEmulator(db, "127.0.0.1", firestorePort);
-}
-
 export default app;
-

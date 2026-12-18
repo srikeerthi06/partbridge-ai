@@ -81,6 +81,19 @@ functions-debug.txt
 # Local agent tooling and temporary recovery files
 .agents/
 .local-recovery-backup/
+.ui-ref-backup/
+.omnidimension-fix-backup/
+
+# Temporary root helper scripts, snapshots, and generated code chunks
+/*.py
+/run_setup_and_start.ps1
+code_part_*.txt
+clean_code.txt
+partbridge_10_files.txt
+project_clean.zip
+project_parts/
+public/partbridge-ref-ui.html.html
+*.pre-*
 
 # Backup copies
 *.backup

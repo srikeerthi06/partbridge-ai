@@ -44,6 +44,17 @@ class TrackedCall:
     brand: str = ""
     machine_model: str = ""
     recording_consent: bool = False
+    buyer_name: str = ""
+    buyer_company_name: str = ""
+    buyer_email: str = ""
+    buyer_phone: str = ""
+    buyer_location: str = ""
+    product_id: str = ""
+    enquiry_id: str = ""
+    product_description: str = ""
+    specifications: str = ""
+    delivery_location: str = ""
+    required_by_date: str = ""
     provider_call_id: str = ""
     attempts: int = 0
     duration_seconds: int = 0

@@ -70,25 +70,50 @@ def normalize_allowlist_phone(raw: Optional[str]) -> Optional[str]:
         return None
 
 
+def is_multi_supplier_real_calls_enabled() -> bool:
+    """Return True when sequential multi-supplier OmniDimension calling is enabled."""
+    return os.getenv("ALLOW_MULTI_SUPPLIER_REAL_CALLS", "").strip().lower() == "true"
+
+
+def get_test_call_allowlist_numbers() -> list[str]:
+    """Return deduplicated normalized allowlisted numbers from singular or comma-separated env vars."""
+    raw_items: list[str] = []
+    single = os.getenv("TEST_CALL_ALLOWLIST_NUMBER", "")
+    multi = os.getenv("TEST_CALL_ALLOWLIST_NUMBERS", "")
+    if single:
+        raw_items.append(single)
+    if multi:
+        raw_items.extend(x for x in multi.split(",") if x.strip())
+    seen: list[str] = []
+    for item in raw_items:
+        norm = normalize_allowlist_phone(item)
+        if norm and norm not in seen:
+            seen.append(norm)
+    return seen
+
+
 def get_test_call_allowlist_number() -> Optional[str]:
-    """Return the normalized single backend-configured real test-call number, if configured."""
-    return normalize_allowlist_phone(os.getenv("TEST_CALL_ALLOWLIST_NUMBER", ""))
+    """Return the first normalized backend-configured real test-call number, if configured."""
+    nums = get_test_call_allowlist_numbers()
+    return nums[0] if nums else None
 
 
 def assert_real_call_allowed(to_number: str) -> str:
-    """Verify destination strictly matches TEST_CALL_ALLOWLIST_NUMBER using constant-time check."""
-    allowlist = get_test_call_allowlist_number()
-    if not allowlist:
-        raise RealCallAllowlistError(
-            "Real test calling is disabled: TEST_CALL_ALLOWLIST_NUMBER is not configured on the backend."
-        )
+    """Verify destination against allowlist, or allow valid opted-in E.164 when explicitly enabled."""
     try:
         clean_target = validate_e164_phone(to_number)
     except ValueError as exc:
         raise RealCallAllowlistError("Invalid destination phone number for real test call.") from exc
-    if not hmac.compare_digest(clean_target, allowlist):
+    if os.getenv("ALLOW_OPTED_IN_SUPPLIER_CALLS", "").strip().lower() == "true":
+        return clean_target
+    allowlist_nums = get_test_call_allowlist_numbers()
+    if not allowlist_nums:
         raise RealCallAllowlistError(
-            "Destination rejected: real test calls only permit the single backend-allowlisted test number."
+            "Real test calling is disabled: TEST_CALL_ALLOWLIST_NUMBER is not configured on the backend."
+        )
+    if not any(hmac.compare_digest(clean_target, allowed) for allowed in allowlist_nums):
+        raise RealCallAllowlistError(
+            "Destination rejected: real calls only permit allowlisted numbers (or set ALLOW_OPTED_IN_SUPPLIER_CALLS=true for opted-in suppliers)."
         )
     return clean_target
 
@@ -168,9 +193,18 @@ def inspect_live_provider_readiness(preferred: str = "") -> dict[str, object]:
     if not public_base or (not is_emulator and not public_base.startswith("https://")):
         missing.append("Public HTTPS webhook & WebSocket URL (PUBLIC_API_BASE_URL) is required for live callbacks.")
 
+    allowlist_nums = get_test_call_allowlist_numbers()
+    opted_in_open = os.getenv("ALLOW_OPTED_IN_SUPPLIER_CALLS", "").strip().lower() == "true"
     return {
-        "allowlistConfigured": bool(allowlist),
-        "maskedAllowlistPhone": mask_phone(allowlist) if allowlist else "Not configured",
+        "allowlistConfigured": bool(allowlist_nums) or opted_in_open,
+        "allowlistCount": len(allowlist_nums),
+        "multiSupplierAllowed": is_multi_supplier_real_calls_enabled(),
+        "pollingFallbackReady": True,
+        "maskedAllowlistPhone": (
+            f"{mask_phone(allowlist)} (+{len(allowlist_nums) - 1} more)"
+            if allowlist and len(allowlist_nums) > 1
+            else (mask_phone(allowlist) if allowlist else ("Opted-in suppliers enabled" if opted_in_open else "Not configured"))
+        ),
         "providerReady": provider_ready,
         "providerName": provider_name,
         "omniDimensionReady": not missing_omni,

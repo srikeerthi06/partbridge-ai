@@ -13,7 +13,12 @@ const {consumeRateLimit} = require("../security/rateLimit");
 const {requirePermission} = require("../security/rbac");
 const {getTenantCollection} = require("../security/tenant");
 const {writeAuditLog} = require("../security/audit");
-const {intInRange} = require("../marketplace/logic");
+const {
+  intInRange,
+  normalizeCode,
+  tokenize,
+  publicListingView,
+} = require("../marketplace/logic");
 const {
   deterministicId,
   requireHexId,
@@ -216,7 +221,10 @@ function normalizeAndValidatePhone(raw) {
     throw new HttpsError(
         "invalid-argument", "A valid phone number is required.");
   }
-  const cleaned = raw.trim().replace(/[\s()-]/g, "");
+  let cleaned = raw.trim().replace(/[\s()-]/g, "");
+  if (/^[6-9]\d{9}$/.test(cleaned)) {
+    cleaned = `+91${cleaned}`;
+  }
   return validatePhone(cleaned);
 }
 
@@ -268,27 +276,62 @@ function evaluateSupplierCallEligibility(supplier) {
     return {
       eligible: false,
       phone: null,
+      issueCode: "supplier_unavailable",
       reason: "Supplier account is unavailable.",
+      actionRequired: "Select an active verified supplier listing.",
     };
   }
   const consent = supplier.aiCallConsent;
-  if (!consent || consent.optedIn !== true) {
-    return {
-      eligible: false,
-      phone: null,
-      reason: "Supplier has not opted in to AI voice calls.",
-    };
-  }
+  const optedIn = Boolean(consent && consent.optedIn === true);
+  let cleanPhone = null;
   try {
-    const cleanPhone = normalizeAndValidatePhone(supplier.phone);
-    return {eligible: true, phone: cleanPhone, reason: null};
+    cleanPhone = normalizeAndValidatePhone(supplier.phone);
   } catch (err) {
+    cleanPhone = null;
+  }
+
+  if (!optedIn && !cleanPhone) {
     return {
       eligible: false,
       phone: null,
-      reason: "Supplier phone number is not in verified E.164 format.",
+      issueCode: "missing_opt_in_and_phone",
+      reason:
+        "Supplier has not opted in to AI voice calls and has not verified " +
+        "an E.164 phone number (+country code).",
+      actionRequired:
+        "Supplier must verify an E.164 phone number and enable AI Voice Call " +
+        "Consent in Supplier Dashboard or Settings.",
     };
   }
+  if (!optedIn) {
+    return {
+      eligible: false,
+      phone: null,
+      issueCode: "missing_opt_in",
+      reason: "Supplier has not opted in to AI voice calls.",
+      actionRequired:
+        "Supplier must explicitly opt in under Supplier Dashboard or " +
+        "Settings -> AI Voice Call Consent.",
+    };
+  }
+  if (!cleanPhone) {
+    return {
+      eligible: false,
+      phone: null,
+      issueCode: "invalid_phone",
+      reason: "Supplier phone number is not in verified E.164 format.",
+      actionRequired:
+        "Supplier must save a valid E.164 phone number (e.g. +919876543210) " +
+        "in Settings.",
+    };
+  }
+  return {
+    eligible: true,
+    phone: cleanPhone,
+    issueCode: "eligible",
+    reason: null,
+    actionRequired: null,
+  };
 }
 
 /**
@@ -497,6 +540,8 @@ exports.prepareBuyerCallBatch = onCall(OPTIONS, async (request) => {
         matchesTestAllowlist,
         maskedPhone: check.eligible ? maskPhone(check.phone) : "Not shared",
         ineligibleReason: check.reason,
+        issueCode: check.issueCode || null,
+        actionRequired: check.actionRequired || null,
         preferredLanguage: consent.preferredLanguage ||
           (supplier && supplier.preferredLanguage) || "mr-IN",
         recordingConsent: consent.recordingConsent === true,
@@ -545,6 +590,13 @@ exports.authorizeBuyerCallBatch = onCall(OPTIONS, async (request) => {
     "recordingNoticeAcknowledged",
     "callMode",
     "testCallConfirmation",
+    "practiceSimulationConfirmed",
+    "enquiryId",
+    "productId",
+    "productDescription",
+    "specifications",
+    "deliveryLocation",
+    "requiredByDate",
   ]);
   if (data.buyerConfirmation !== true ||
       data.recordingNoticeAcknowledged !== true) {
@@ -555,6 +607,14 @@ exports.authorizeBuyerCallBatch = onCall(OPTIONS, async (request) => {
   }
   const callMode = data.callMode === undefined ? "mock_demo" :
     validateEnum(data.callMode, CALL_MODES, "callMode");
+  const practiceSimulationConfirmed =
+    data.practiceSimulationConfirmed === true;
+  if (callMode === "real_test" && practiceSimulationConfirmed) {
+    throw new HttpsError(
+        "invalid-argument",
+        "Practice simulation mode cannot bypass consent on real calls.",
+    );
+  }
   const key = requiredString(data.idempotencyKey, "idempotencyKey", 128);
   if (!Array.isArray(data.listingIds) || data.listingIds.length < 1 ||
       data.listingIds.length > 5) {
@@ -563,7 +623,12 @@ exports.authorizeBuyerCallBatch = onCall(OPTIONS, async (request) => {
   const listingIds = [...new Set(data.listingIds.map(
       (id) => requireHexId(id, "listingId")))].sort();
   if (callMode === "real_test") {
-    if (listingIds.length !== 1) {
+    const allowMultiReal =
+      process.env.ALLOW_MULTI_SUPPLIER_REAL_CALLS === "true";
+    const invalidRealCount = allowMultiReal ?
+      (listingIds.length < 1 || listingIds.length > 5) :
+      listingIds.length !== 1;
+    if (invalidRealCount) {
       throw new HttpsError(
           "invalid-argument",
           "Real test calls allow only 1 supplier; real batch calls blocked.",
@@ -589,6 +654,16 @@ exports.authorizeBuyerCallBatch = onCall(OPTIONS, async (request) => {
   const partNumber = optionalString(data.partNumber, "partNumber", 80) || "";
   const brand = optionalString(data.brand, "brand", 80) || "";
   const callPurpose = requiredString(data.callPurpose, "callPurpose", 500);
+  const enquiryId = optionalString(data.enquiryId, "enquiryId", 128) || "";
+  const productId = optionalString(data.productId, "productId", 128) || "";
+  const productDescription = optionalString(
+      data.productDescription, "productDescription", 1000) || "";
+  const specifications = optionalString(
+      data.specifications, "specifications", 1000) || "";
+  const deliveryLocation = optionalString(
+      data.deliveryLocation, "deliveryLocation", 300) || "";
+  const requiredByDate = optionalString(
+      data.requiredByDate, "requiredByDate", 32) || "";
   const language = data.language === undefined ? "mr-IN" :
     validateEnum(data.language, CALL_LANGUAGES, "language");
   const maxConcurrentCalls = callMode === "real_test" ? 1 :
@@ -624,13 +699,21 @@ exports.authorizeBuyerCallBatch = onCall(OPTIONS, async (request) => {
     const targets = [];
     const seenSuppliers = new Set();
     const oneHourAgoMs = Date.now() - 60 * 60 * 1000;
+    const allowSimulatedWithoutConsent =
+      callMode === "mock_demo" && practiceSimulationConfirmed;
 
     for (let i = 0; i < snaps.length; i++) {
       const listing = snaps[i].exists ? snaps[i].data() : null;
       const supplier = listing && listing.status === "approved" ?
         await loadActiveSupplier(listing.supplierUid) : null;
       const check = evaluateSupplierCallEligibility(supplier);
-      if (!supplier || listing.supplierUid === user.uid || !check.eligible) {
+      if (!supplier || listing.supplierUid === user.uid) {
+        throw new HttpsError(
+            "failed-precondition",
+            "Selected supplier listing is unavailable.",
+        );
+      }
+      if (!check.eligible && !allowSimulatedWithoutConsent) {
         throw new HttpsError(
             "failed-precondition",
             check.reason || "A selected supplier is not eligible for AI calls.",
@@ -660,18 +743,24 @@ exports.authorizeBuyerCallBatch = onCall(OPTIONS, async (request) => {
       const recentCount = recentCallsSnap.docs
           .map((d) => d.data())
           .filter((c) => (c.createdAtMs || 0) >= oneHourAgoMs).length;
-      if (recentCount >= 3) {
+      if (recentCount >= 3 && !allowSimulatedWithoutConsent) {
         throw new HttpsError(
             "resource-exhausted",
             `Supplier ${supplier.companyName} reached hourly call limit.`,
         );
       }
 
+      const simulatedWithoutConsent = !check.eligible &&
+        allowSimulatedWithoutConsent;
       targets.push({
         listingId: listingIds[i],
         listing,
         supplier,
-        maskedPhone: maskPhone(check.phone),
+        simulatedWithoutConsent,
+        consentStatus: check.eligible ?
+          "opted_in" : "not_opted_in_simulation_only",
+        maskedPhone: check.eligible ?
+          maskPhone(check.phone) : "Simulated (No real phone used)",
       });
     }
 
@@ -705,12 +794,19 @@ exports.authorizeBuyerCallBatch = onCall(OPTIONS, async (request) => {
         mode: providerMode,
         callMode,
         isDemoMode,
+        practiceSimulationConfirmed: allowSimulatedWithoutConsent,
         language,
         maxConcurrentCalls,
         quantity,
         machineModel,
         partNumber,
         brand,
+        enquiryId,
+        productId,
+        productDescription,
+        specifications,
+        deliveryLocation,
+        requiredByDate,
         callPurpose,
         authorizedAtMs: nowMs,
         status: "authorized",
@@ -753,12 +849,20 @@ exports.authorizeBuyerCallBatch = onCall(OPTIONS, async (request) => {
           partNumber: partNumber || t.listing.partNumber || "",
           brand: brand || t.listing.brand || "",
           machineModel,
+          enquiryId,
+          productId: productId || t.listing.itemId || t.listingId,
+          productDescription,
+          specifications,
+          deliveryLocation,
+          requiredByDate,
           quantity,
           callPurpose,
           language,
           mode: providerMode,
           callMode,
           isDemoMode,
+          simulatedWithoutConsent: Boolean(t.simulatedWithoutConsent),
+          consentStatus: t.consentStatus || "opted_in",
           status: "queued",
           durationSeconds: 0,
           attempts: 0,
@@ -798,6 +902,8 @@ exports.authorizeBuyerCallBatch = onCall(OPTIONS, async (request) => {
           mode: providerMode,
           callMode,
           isDemoMode,
+          simulatedWithoutConsent: Boolean(t.simulatedWithoutConsent),
+          consentStatus: t.consentStatus || "opted_in",
           status: "queued",
           providerCallId: "",
           createdAtMs: nowMs,
@@ -817,6 +923,8 @@ exports.authorizeBuyerCallBatch = onCall(OPTIONS, async (request) => {
           mode: providerMode,
           callMode,
           isDemoMode,
+          simulatedWithoutConsent: Boolean(t.simulatedWithoutConsent),
+          consentStatus: t.consentStatus || "opted_in",
         });
       });
     });
@@ -866,11 +974,14 @@ exports.getAuthorizedCallDispatchTargets = onCall(OPTIONS, async (request) => {
         .filter((c) => c.batchId === batchId);
 
     const targets = [];
+    const allowSimNoConsent =
+      callMode === "mock_demo" && batch.practiceSimulationConfirmed === true;
     for (const c of batchCalls) {
       if (TERMINAL_STATUSES.includes(c.status)) continue;
       const supplier = await loadActiveSupplier(c.supplierUid);
       const check = evaluateSupplierCallEligibility(supplier);
-      if (!check.eligible) {
+      if (!check.eligible &&
+          !(allowSimNoConsent && c.simulatedWithoutConsent)) {
         await recordFailureStatus(user.uid, c.supplierUid, c.callId,
             "failed", check.reason || "Supplier no longer eligible.");
         continue;
@@ -881,15 +992,18 @@ exports.getAuthorizedCallDispatchTargets = onCall(OPTIONS, async (request) => {
             "failed", "Destination is not on the backend test allowlist.");
         continue;
       }
-      const consent = supplier.aiCallConsent || {};
+      const consent = (supplier && supplier.aiCallConsent) || {};
+      const simOnly = !check.eligible && allowSimNoConsent;
       targets.push({
         callId: c.callId,
         batchId,
         sessionId: c.sessionId || deterministicId(batchId, c.callId, "session"),
         listingId: c.listingId,
         supplierUid: c.supplierUid,
-        toPhone: check.phone,
-        maskedPhone: maskPhone(check.phone),
+        toPhone: check.eligible ? check.phone : "+910000000000",
+        maskedPhone: check.eligible ?
+          maskPhone(check.phone) : "Simulated (No real phone used)",
+        simulatedWithoutConsent: simOnly,
         supplierCompanyName: c.supplierCompanyName,
         productName: c.productName,
         partNumber: c.partNumber,
@@ -899,9 +1013,27 @@ exports.getAuthorizedCallDispatchTargets = onCall(OPTIONS, async (request) => {
         callPurpose: c.callPurpose,
         language: batch.language || consent.preferredLanguage || "en-IN",
         recordingConsent: consent.recordingConsent === true,
+        buyerUid: user.uid,
+        buyerName: user.profile.name || "",
+        buyerCompanyName: user.profile.companyName || "",
+        buyerEmail: user.profile.email || "",
+        buyerPhone: user.profile.phone || "",
+        buyerLocation: (user.profile.deliveryAddress &&
+          user.profile.deliveryAddress.formattedAddress) ||
+          user.profile.location || "",
+        productId: c.productId || batch.productId || "",
+        enquiryId: c.enquiryId || batch.enquiryId || "",
+        productDescription: c.productDescription ||
+          batch.productDescription || "",
+        specifications: c.specifications || batch.specifications || "",
+        deliveryLocation: c.deliveryLocation || batch.deliveryLocation || "",
+        requiredByDate: c.requiredByDate || batch.requiredByDate || "",
       });
     }
-    if (callMode === "real_test" && targets.length > 1) {
+    const allowMultiTargets =
+      process.env.ALLOW_MULTI_SUPPLIER_REAL_CALLS === "true";
+    const maxRealTargets = allowMultiTargets ? 5 : 1;
+    if (callMode === "real_test" && targets.length > maxRealTargets) {
       throw new HttpsError(
           "failed-precondition",
           "Real test calls permit only 1 destination.",
@@ -1101,6 +1233,64 @@ async function applyCallUpdateTx(tx, ctx, input) {
       agentRef: finalAgentRef,
       nowMs,
     });
+  }
+
+  if (TERMINAL_STATUSES.includes(input.status)) {
+    const vqRef = db.collection("tenants").doc(ctx.buyerTenantId)
+        .collection("voice_quotations").doc(ctx.callId);
+    const sUser = sUserSnap.exists ? sUserSnap.data() : {};
+    const ext = finalExtracted || {};
+    const hasPrice = typeof ext.unitPrice === "number" &&
+      Number.isFinite(ext.unitPrice);
+    const hasResp = input.status === "completed" &&
+      (hasPrice || ext.availability !== "unknown" ||
+       typeof ext.availableQuantity === "number");
+    tx.set(vqRef, {
+      quotationId: ctx.callId,
+      callId: ctx.callId,
+      batchId: ctx.batchId,
+      callSessionId: finalSessionId || ctx.batchId,
+      buyerUid: existing.buyerUid,
+      enquiryId: existing.enquiryId || existing.parentBuyerOrderId || "",
+      productId: existing.productId || existing.itemId || existing.listingId ||
+        "",
+      listingId: existing.listingId || "",
+      supplierId: deterministicId(existing.supplierUid, "sup_ref"),
+      supplierCompanyName: existing.supplierCompanyName ||
+        sUser.companyName || "Verified Supplier",
+      supplierContactPerson: sUser.name || "",
+      supplierPhone: sUser.phone ? maskPhone(sUser.phone) : "Not shared",
+      supplierLocation: (sUser.shopAddress || sUser.location || ""),
+      productName: existing.productName || "Spare Part",
+      partNumber: existing.partNumber || "",
+      modelNumber: existing.machineModel || "",
+      brand: existing.brand || "",
+      requestedQuantity: existing.quantity || 1,
+      callStatus: input.status,
+      callDuration: finalDuration,
+      availability: ext.availability || "unknown",
+      unitPrice: hasPrice ? ext.unitPrice : null,
+      currency: ext.currency || "INR",
+      availableQuantity: typeof ext.availableQuantity === "number" ?
+        ext.availableQuantity : null,
+      deliveryTimeDays: typeof ext.deliveryTimeDays === "number" ?
+        ext.deliveryTimeDays : null,
+      deliveryEstimate: ext.deliveryEstimate || "unknown",
+      moq: typeof ext.moq === "number" ? ext.moq : null,
+      shippingCost: typeof ext.deliveryCharges === "number" ?
+        ext.deliveryCharges : null,
+      bulkPricing: ext.bulkPricing || "unknown",
+      warranty: ext.warranty || "unknown",
+      paymentTerms: ext.paymentTerms || "unknown",
+      taxInfo: ext.taxInfo || "unknown",
+      supplierRemarks: ext.supplierRemarks || ext.supplierNotes || "",
+      callSummary: finalSummary,
+      status: hasResp ? "responded" : "no_response",
+      informationSource: "ai_voice_call",
+      isFormalQuotation: false,
+      collectedAtMs: completedAtMs || nowMs,
+      updatedAt: FieldValue.serverTimestamp(),
+    }, {merge: true});
   }
 
   if (dedupRef) {
@@ -1615,6 +1805,8 @@ function safeCallView(data) {
     callMode: data.callMode ||
       (data.isDemoMode === false ? "real_test" : "mock_demo"),
     isDemoMode: data.isDemoMode !== false,
+    simulatedWithoutConsent: data.simulatedWithoutConsent === true,
+    consentStatus: data.consentStatus || "opted_in",
     status: data.status,
     processingStatus: data.processingStatus ||
       deriveProcessingStatus(data.status || "queued"),
@@ -1751,6 +1943,14 @@ exports.authorizeOrderSupplierCalls = onCall(OPTIONS, async (request) => {
   )].sort();
   const callMode = data.callMode === undefined ? "mock_demo" :
     validateEnum(data.callMode, CALL_MODES, "callMode");
+  const practiceSimulationConfirmed =
+    data.practiceSimulationConfirmed === true;
+  if (callMode === "real_test" && practiceSimulationConfirmed) {
+    throw new HttpsError(
+        "invalid-argument",
+        "Practice simulation mode cannot bypass consent on real calls.",
+    );
+  }
   if (callMode === "real_test") {
     if (supplierMatchIds.length !== 1) {
       throw new HttpsError(
@@ -2211,6 +2411,14 @@ exports.retryOrderSupplierCall = onCall(OPTIONS, async (request) => {
   const supplierOrderId = requireHexId(data.supplierOrderId, "supplierOrderId");
   const callMode = data.callMode === undefined ? "mock_demo" :
     validateEnum(data.callMode, CALL_MODES, "callMode");
+  const practiceSimulationConfirmed =
+    data.practiceSimulationConfirmed === true;
+  if (callMode === "real_test" && practiceSimulationConfirmed) {
+    throw new HttpsError(
+        "invalid-argument",
+        "Practice simulation mode cannot bypass consent on real calls.",
+    );
+  }
   if (callMode === "real_test") {
     if (data.testCallConfirmation !== true) {
       throw new HttpsError(
@@ -2490,5 +2698,326 @@ exports.listOrderCalls = onCall(OPTIONS, async (request) => {
         .map((c) => safeCallView(c));
 
     return {success: true, orderId, calls: matching};
+  });
+});
+
+exports.getBuyerCallingWorkspaceContext = onCall(OPTIONS, async (request) => {
+  const user = await requirePermission(request, "calls:approve");
+  if (user.role !== "buyer") {
+    auditDenied(user, "buyer_voice_workspace", undefined);
+    throw new HttpsError(
+        "permission-denied",
+        "Only authenticated buyers can access voice calling.",
+    );
+  }
+  await consumeRateLimit(user, "record_list");
+
+  return safely("getBuyerCallingWorkspaceContext", async () => {
+    const [enqSnap, ordSnap, quoSnap] = await Promise.all([
+      getTenantCollection(user, "enquiries")
+          .orderBy("createdAt", "desc").limit(20).get(),
+      getTenantCollection(user, "orders")
+          .orderBy("createdAt", "desc").limit(25).get(),
+      getTenantCollection(user, "quotations")
+          .orderBy("createdAt", "desc").limit(20).get(),
+    ]);
+
+    const toMillis = (v) => (v && typeof v.toMillis === "function" ?
+      v.toMillis() : (typeof v === "number" ? v : null));
+
+    const activeEnquiries = enqSnap.docs
+        .map((d) => {
+          const e = d.data();
+          return {
+            enquiryId: d.id,
+            modelNumber: e.modelNumber || "",
+            partNumber: e.partNumber || "",
+            brand: e.brand || "",
+            quantity: e.quantity || 1,
+            description: e.description || "",
+            deliveryAddress: e.deliveryAddress || "",
+            status: e.status || "submitted",
+            createdAtMs: toMillis(e.createdAt),
+          };
+        })
+        .filter((e) => !["cancelled", "archived"].includes(e.status));
+
+    const allOrders = ordSnap.docs.map((d) => {
+      const o = d.data();
+      return {
+        orderId: o.orderId || d.id,
+        buyerOrderRef: o.buyerOrderRef || d.id.slice(0, 8).toUpperCase(),
+        enquiryId: o.enquiryId || "",
+        productName: o.productName || "",
+        partNumber: o.partNumber || "",
+        modelNumber: o.modelNumber || "",
+        brand: o.brand || "",
+        description: o.description || "",
+        quantity: o.quantity || 1,
+        deliveryAddress: o.deliveryAddress || "",
+        status: o.status || "request_submitted",
+        createdAtMs: toMillis(o.createdAt),
+      };
+    });
+
+    const completedStatuses = new Set(["confirmed", "completed", "cancelled"]);
+    const activeOrders = allOrders.filter(
+        (o) => !completedStatuses.has(o.status),
+    );
+    const pastCompletedOrders = allOrders.filter(
+        (o) => completedStatuses.has(o.status),
+    );
+
+    const savedQuotations = quoSnap.docs.map((d) => {
+      const q = d.data();
+      return {
+        quoteId: q.quoteId || d.id,
+        productName: q.productName || "",
+        partNumber: q.partNumber || "",
+        brand: q.brand || "",
+        requestedQuantity: q.requestedQuantity || 1,
+        deliveryLocation: q.deliveryLocation || "",
+        status: q.status || "requested",
+      };
+    });
+
+    const addr = user.profile.deliveryAddress;
+    const formattedLoc = (addr && typeof addr.formattedAddress === "string" ?
+      addr.formattedAddress : "") || user.profile.location || "";
+
+    return {
+      success: true,
+      buyerContext: {
+        uid: user.uid,
+        name: user.profile.name || "",
+        companyName: user.profile.companyName || "",
+        email: user.profile.email || "",
+        phone: user.profile.phone || "",
+        location: formattedLoc,
+        preferredLanguage: user.profile.preferredLanguage || "en-IN",
+      },
+      activeEnquiries,
+      activeOrders,
+      pastCompletedOrders,
+      savedQuotations,
+    };
+  });
+});
+
+exports.discoverSuppliersForCalling = onCall(OPTIONS, async (request) => {
+  const user = await requirePermission(request, "marketplace:search");
+  if (user.role !== "buyer") {
+    auditDenied(user, "buyer_supplier_discovery", undefined);
+    throw new HttpsError(
+        "permission-denied",
+        "Only buyers can discover verified supplier contacts for calling.",
+    );
+  }
+  const data = request.data || {};
+  validateRequestSize(data, 2000);
+  validateObject(data, [
+    "partNumber", "machineModel", "brand", "keywords", "limit",
+  ]);
+  const partNumber = optionalString(data.partNumber, "partNumber", 80);
+  const machineModel = optionalString(data.machineModel, "machineModel", 100);
+  const brand = optionalString(data.brand, "brand", 80);
+  const keywords = optionalString(data.keywords, "keywords", 200);
+  const limit = data.limit === undefined ? 10 :
+    intInRange(data.limit, "limit", 1, 20);
+  if (!partNumber && !machineModel && !brand && !keywords) {
+    throw new HttpsError(
+        "invalid-argument",
+        "Select a product or provide search terms first.",
+    );
+  }
+  await consumeRateLimit(user, "catalogue_search");
+
+  return safely("discoverSuppliersForCalling", async () => {
+    const col = db.collection(LISTINGS);
+    const jobs = [];
+    const safeCode = (v) => normalizeCode(v);
+
+    if (partNumber && safeCode(partNumber)) {
+      jobs.push({
+        reason: "part_number",
+        weight: 100,
+        q: col.where("partNumberNorm", "==", safeCode(partNumber)).limit(50),
+      });
+    }
+    if (machineModel && safeCode(machineModel)) {
+      jobs.push({
+        reason: "machine_model",
+        weight: 60,
+        q: col.where(
+            "compatibleModelsNorm", "array-contains", safeCode(machineModel),
+        ).limit(50),
+      });
+    }
+    if (brand && safeCode(brand)) {
+      jobs.push({
+        reason: "brand",
+        weight: 20,
+        q: col.where("brandNorm", "==", safeCode(brand)).limit(50),
+      });
+    }
+    const tokens = tokenize(
+        [keywords, partNumber, machineModel, brand].filter(Boolean).join(" "),
+        10,
+    );
+    if (tokens.length > 0) {
+      jobs.push({
+        reason: "keyword",
+        weight: 0,
+        q: col.where("searchTokens", "array-contains-any", tokens).limit(50),
+      });
+    }
+    if (jobs.length === 0) {
+      return {success: true, suppliers: []};
+    }
+
+    const snaps = await Promise.all(jobs.map((j) => j.q.get()));
+    const found = new Map();
+    snaps.forEach((snap, i) => {
+      snap.forEach((doc) => {
+        const listing = doc.data();
+        if (!listing || listing.status !== "approved" ||
+            listing.supplierUid === user.uid) {
+          return;
+        }
+        const entry = found.get(doc.id) || {
+          listing, score: 0, reasons: new Set(),
+        };
+        entry.score += jobs[i].weight;
+        if (jobs[i].reason === "keyword") {
+          const listTokens = Array.isArray(listing.searchTokens) ?
+            listing.searchTokens : [];
+          const hits = tokens.filter((t) => listTokens.includes(t)).length;
+          entry.score += hits * 10;
+        }
+        entry.reasons.add(jobs[i].reason);
+        found.set(doc.id, entry);
+      });
+    });
+
+    const supUids = [...new Set(
+        [...found.values()].map((e) => e.listing.supplierUid),
+    )];
+    const supPairs = await Promise.all(
+        supUids.map(async (uid) => [uid, await loadActiveSupplier(uid)]),
+    );
+    const supMap = new Map(supPairs.filter(([, p]) => p !== null));
+
+    const suppliers = [...found.entries()]
+        .filter(([, e]) => supMap.has(e.listing.supplierUid))
+        .map(([listingId, e]) => {
+          const sup = supMap.get(e.listing.supplierUid);
+          const pub = publicListingView(listingId, e.listing, sup);
+          const check = evaluateSupplierCallEligibility(sup);
+          const penalty = e.listing.availability === "out_of_stock" ? 50 : 0;
+          const locParts = [pub.shopAddress, pub.city, pub.state]
+              .filter(Boolean);
+          return {
+            listingId,
+            supplierRef: deterministicId(e.listing.supplierUid, "sup_ref"),
+            companyName: sup.companyName || pub.companyName,
+            contactPerson: sup.name || "",
+            phone: check.phone ?
+              maskPhone(check.phone) :
+              (sup.phone ? maskPhone(sup.phone) : "Not shared"),
+            email: "",
+            location: locParts.length > 0 ?
+              [...new Set(locParts)].join(", ") : pub.location,
+            latitude: pub.latitude,
+            longitude: pub.longitude,
+            productName: pub.productName,
+            partNumber: pub.partNumber,
+            brand: pub.brand,
+            compatibleModels: pub.compatibleModels || [],
+            availability: pub.availability,
+            leadTimeDays: pub.leadTimeDays,
+            aiCallEligible: check.eligible,
+            callIneligibleReason: check.reason,
+            issueCode: check.issueCode || null,
+            actionRequired: check.actionRequired || null,
+            preferredLanguage: (sup.aiCallConsent &&
+              sup.aiCallConsent.preferredLanguage) ||
+              sup.preferredLanguage || "mr-IN",
+            matchReasons: [...e.reasons],
+            relevance: e.score - penalty,
+          };
+        })
+        .sort((a, b) => b.relevance - a.relevance)
+        .slice(0, limit);
+
+    return {success: true, suppliers};
+  });
+});
+
+exports.listBuyerVoiceQuotations = onCall(OPTIONS, async (request) => {
+  const user = await requirePermission(request, "quotations:read");
+  if (user.role !== "buyer") {
+    auditDenied(user, "buyer_voice_quotations", undefined);
+    throw new HttpsError(
+        "permission-denied",
+        "Only buyers can access AI voice quotation results.",
+    );
+  }
+  const data = request.data || {};
+  validateRequestSize(data, 1000);
+  validateObject(data, ["limit"]);
+  const limit = data.limit === undefined ? 40 :
+    intInRange(data.limit, "limit", 1, 100);
+  await consumeRateLimit(user, "record_list");
+
+  return safely("listBuyerVoiceQuotations", async () => {
+    const snap = await getTenantCollection(user, "voice_quotations")
+        .orderBy("collectedAtMs", "desc").limit(limit).get();
+    const records = snap.docs.map((d) => {
+      const r = d.data();
+      return {
+        id: d.id,
+        quotationId: r.quotationId || d.id,
+        callId: r.callId || d.id,
+        batchId: r.batchId || "",
+        callSessionId: r.callSessionId || "",
+        enquiryId: r.enquiryId || "",
+        productId: r.productId || "",
+        listingId: r.listingId || "",
+        supplierId: r.supplierId || "",
+        supplierCompanyName: r.supplierCompanyName || "Verified Supplier",
+        supplierContactPerson: r.supplierContactPerson || "",
+        supplierPhone: r.supplierPhone || "",
+        supplierLocation: r.supplierLocation || "",
+        productName: r.productName || "Spare Part",
+        partNumber: r.partNumber || "",
+        modelNumber: r.modelNumber || "",
+        brand: r.brand || "",
+        requestedQuantity: r.requestedQuantity || 1,
+        callStatus: r.callStatus || "completed",
+        callDuration: r.callDuration || 0,
+        availability: r.availability || "unknown",
+        unitPrice: typeof r.unitPrice === "number" ? r.unitPrice : null,
+        currency: r.currency || "INR",
+        availableQuantity: typeof r.availableQuantity === "number" ?
+          r.availableQuantity : null,
+        deliveryTimeDays: typeof r.deliveryTimeDays === "number" ?
+          r.deliveryTimeDays : null,
+        deliveryEstimate: r.deliveryEstimate || "unknown",
+        moq: typeof r.moq === "number" ? r.moq : null,
+        shippingCost: typeof r.shippingCost === "number" ?
+          r.shippingCost : null,
+        bulkPricing: r.bulkPricing || "unknown",
+        warranty: r.warranty || "unknown",
+        paymentTerms: r.paymentTerms || "unknown",
+        taxInfo: r.taxInfo || "unknown",
+        supplierRemarks: r.supplierRemarks || "",
+        callSummary: r.callSummary || "",
+        status: r.status || "no_response",
+        informationSource: r.informationSource || "ai_voice_call",
+        isFormalQuotation: false,
+        collectedAtMs: r.collectedAtMs || 0,
+      };
+    });
+    return {success: true, records};
   });
 });

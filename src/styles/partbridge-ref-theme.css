@@ -1,0 +1,33 @@
+/* PARTBRIDGE AI — Reference Glass & Day/Night Theme (UI-only) */
+:root {
+  --pb-obsidian: #080C16;
+  --pb-amber: #F97316;
+  --pb-cyan: #06B6D4;
+  --pb-emerald: #22C98A;
+}
+
+.pb-ref-glass {
+  background: rgba(15, 22, 36, 0.68);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.pb-ref-dock {
+  background: rgba(10, 16, 30, 0.92);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+body.day-mode .pb-ref-glass,
+body.day-mode .pb-ref-dock {
+  background: rgba(255, 255, 255, 0.88);
+  border-color: rgba(15, 23, 42, 0.14);
+  color: #0F172A;
+}
+
+body.view-3d-only .pb-ref-foreground {
+  opacity: 0.06;
+  pointer-events: none;
+}

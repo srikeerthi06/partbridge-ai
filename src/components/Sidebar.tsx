@@ -25,11 +25,12 @@ interface SidebarProps {
 export const Sidebar: React.FC<SidebarProps> = ({ role, mobileOpen, onCloseMobile }) => {
   const buyerLinks = [
     { to: '/buyer', label: 'Overview', icon: LayoutDashboard, end: true },
-    { to: '/buyer/agent', label: 'Buyer AI Agent', icon: Bot, end: true },
-    { to: '/buyer/agent#ai-calls', label: 'AI Calls / Test Call', icon: PhoneCall },
+    { to: '/buyer/agent', label: 'Ask Buyer AI', icon: Bot, end: true },
     { to: '/buyer/enquiries', label: 'My Enquiries', icon: ClipboardList },
-    { to: '/buyer/quotations', label: 'Quotations', icon: FileText },
     { to: '/buyer/orders', label: 'Orders', icon: ShoppingBag },
+    { to: '/buyer/quotations', label: 'Quotations', icon: FileText },
+    { to: '/buyer/calls', label: 'Call & Test Call', icon: PhoneCall },
+    { to: '/settings', label: 'Settings', icon: Settings },
   ];
 
   const supplierLinks = [

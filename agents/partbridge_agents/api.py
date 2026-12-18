@@ -22,7 +22,8 @@ from typing import Literal, Optional
 from urllib.parse import urlparse
 
 from dotenv import load_dotenv
-load_dotenv(Path(__file__).with_name(".env"))
+if not os.getenv("PYTEST_CURRENT_TEST") and os.getenv("PARTBRIDGE_SKIP_DOTENV") != "1":
+    load_dotenv(Path(__file__).with_name(".env"))
 
 import firebase_admin
 from firebase_admin import auth as firebase_auth
@@ -75,17 +76,45 @@ from .tools import _call, set_request_token, reset_request_token
 logger = logging.getLogger("partbridge.agent_api")
 
 PROJECT_ID = os.getenv("FIREBASE_PROJECT_ID", "partbridge-ai")
-try:
-    _credential, _ = google_auth_default()
-except Exception:
-    # Local development/emulator can verify signed ID tokens without Admin API access.
-    _credential = AnonymousCredentials()
+STORAGE_BUCKET = (
+    os.getenv("FIREBASE_STORAGE_BUCKET", "").strip()
+    or f"{PROJECT_ID}.firebasestorage.app"
+)
+_raw_storage_emu = os.getenv("FIREBASE_STORAGE_EMULATOR_HOST", "").strip()
+if _raw_storage_emu and not os.getenv("STORAGE_EMULATOR_HOST"):
+    os.environ["STORAGE_EMULATOR_HOST"] = (
+        _raw_storage_emu
+        if _raw_storage_emu.startswith(("http://", "https://"))
+        else f"http://{_raw_storage_emu}"
+    )
+
+def _load_firebase_credential():
+    """Resolve Firebase Admin credentials from env JSON, ADC/Secret File, or emulator fallback."""
+    raw_sa = os.getenv("FIREBASE_SERVICE_ACCOUNT_JSON", "").strip()
+    if raw_sa:
+        try:
+            from firebase_admin import credentials as firebase_credentials
+            return firebase_credentials.Certificate(json.loads(raw_sa))
+        except Exception as exc:
+            raise RuntimeError("Invalid FIREBASE_SERVICE_ACCOUNT_JSON configuration.") from exc
+    try:
+        cred, _ = google_auth_default()
+        return cred
+    except Exception:
+        # Local development/emulator can verify signed ID tokens without Admin API access.
+        return AnonymousCredentials()
+
+
+_credential = _load_firebase_credential()
 # Revocation checks are disabled only against the Firebase Auth emulator.
 # In production, fail closed if Admin credentials cannot perform the revocation
 # lookup rather than silently accepting revoked ID tokens.
 _CHECK_REVOKED_TOKENS = not bool(os.getenv("FIREBASE_AUTH_EMULATOR_HOST"))
 if not firebase_admin._apps:
-    firebase_admin.initialize_app(credential=_credential, options={"projectId": PROJECT_ID})
+    firebase_admin.initialize_app(
+        credential=_credential,
+        options={"projectId": PROJECT_ID, "storageBucket": STORAGE_BUCKET},
+    )
 
 app = FastAPI(title="PARTBRIDGE AI Agent API", version="1.0.0")
 _request_times: dict[str, deque[float]] = {}
@@ -286,8 +315,8 @@ def _consume_agent_rate_limit(uid: str) -> None:
     recent.append(now)
 
 
-def _verify_request_token(authorization: str | None) -> tuple[str, str]:
-    """Verify a Firebase bearer token and return the trusted UID and raw token."""
+def _verify_request_token_claims(authorization: str | None) -> tuple[str, str | None, bool, str]:
+    """Verify a Firebase bearer token and return (uid, email, email_verified, raw_token)."""
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="Sign-in is required.")
     token = authorization[7:].strip()
@@ -295,11 +324,18 @@ def _verify_request_token(authorization: str | None) -> tuple[str, str]:
         raise HTTPException(status_code=401, detail="Invalid sign-in token.")
     try:
         decoded = firebase_auth.verify_id_token(token, check_revoked=_CHECK_REVOKED_TOKENS)
-        uid = decoded.get("uid")
+        uid = decoded.get("uid") or decoded.get("sub")
         if not uid:
             raise ValueError("missing uid")
     except Exception:
         raise HTTPException(status_code=401, detail="Your sign-in session is invalid or expired.")
+    email = decoded.get("email")
+    return str(uid), (str(email) if isinstance(email, str) else None), decoded.get("email_verified") is True, token
+
+
+def _verify_request_token(authorization: str | None) -> tuple[str, str]:
+    """Verify a Firebase bearer token and return the trusted UID and raw token."""
+    uid, _email, _verified, token = _verify_request_token_claims(authorization)
     return uid, token
 
 
@@ -329,6 +365,46 @@ async def health():
         },
     }
 
+
+@app.post("/v1/rpc/{function_name}")
+async def invoke_marketplace_rpc(
+    function_name: str,
+    request: Request,
+    authorization: str | None = Header(default=None),
+):
+    """Firebase-Admin-backed marketplace REST adapter (Option A Spark+Render support)."""
+    from .marketplace import MarketplaceError, execute_rpc
+
+    uid, email, email_verified, token = _verify_request_token_claims(authorization)
+    try:
+        raw_body = await request.body()
+        parsed = json.loads(raw_body.decode("utf-8") or "{}") if raw_body else {}
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid JSON request body.")
+    if not isinstance(parsed, dict):
+        raise HTTPException(status_code=422, detail="Invalid request payload.")
+    payload = parsed["data"] if list(parsed.keys()) == ["data"] and isinstance(parsed.get("data"), dict) else parsed
+
+    handle = set_request_token(token)
+    try:
+        result = await asyncio.to_thread(
+            execute_rpc,
+            function_name,
+            payload,
+            caller_uid=uid,
+            caller_email=email,
+            email_verified=email_verified,
+            internal_authorized=False,
+        )
+        return {"success": True, "result": result}
+    except MarketplaceError as exc:
+        return JSONResponse(
+            status_code=exc.http_status,
+            content={"success": False, "error": {"code": exc.code, "message": exc.message}},
+        )
+    finally:
+        reset_request_token(handle)
+
 @app.post("/v1/analyze-image")
 async def analyze_image(body: ImageAnalysisRequest, authorization: str | None = Header(default=None)):
     """Analyze a previously verified image belonging to the authenticated buyer."""
@@ -340,23 +416,27 @@ async def analyze_image(body: ImageAnalysisRequest, authorization: str | None = 
             raise HTTPException(status_code=403, detail="Only buyers can analyze enquiry images.")
         _consume_agent_rate_limit(uid)
 
-        from google import genai
-        from .config import get_settings
-        settings = get_settings()
-        if settings.use_vertexai:
-            if not settings.vertex_project or not settings.vertex_location:
-                raise HTTPException(status_code=503, detail="Vertex AI project and location are not configured.")
-            client = genai.Client(
-                vertexai=True,
-                project=settings.vertex_project,
-                location=settings.vertex_location,
-                http_options=_MODEL_RUN_CONFIG.http_options,
-            )
-        else:
-            api_key = os.getenv("GOOGLE_API_KEY", "").strip()
-            if not api_key:
-                raise HTTPException(status_code=503, detail="Gemini image analysis is not configured on the server.")
-            client = genai.Client(api_key=api_key, http_options=_MODEL_RUN_CONFIG.http_options)
+        llm_mode = get_llm_provider_mode()
+        client = None
+        settings = None
+        if llm_mode != "ollama":
+            from google import genai
+            from .config import get_settings
+            settings = get_settings()
+            if settings.use_vertexai:
+                if not settings.vertex_project or not settings.vertex_location:
+                    raise HTTPException(status_code=503, detail="Vertex AI project and location are not configured.")
+                client = genai.Client(
+                    vertexai=True,
+                    project=settings.vertex_project,
+                    location=settings.vertex_location,
+                    http_options=_MODEL_RUN_CONFIG.http_options,
+                )
+            else:
+                api_key = os.getenv("GOOGLE_API_KEY", "").strip()
+                if not api_key:
+                    raise HTTPException(status_code=503, detail="Gemini image analysis is not configured on the server.")
+                client = genai.Client(api_key=api_key, http_options=_MODEL_RUN_CONFIG.http_options)
 
         image_record = _call("getBuyerEnquiryImageUrl", {"enquiryId": body.enquiry_id})
         if not isinstance(image_record, dict) or image_record.get("success") is not True:
@@ -419,6 +499,29 @@ async def analyze_image(body: ImageAnalysisRequest, authorization: str | None = 
             "the buyer must confirm), and advisory_note. Do not claim compatibility or stock from the photograph alone. "
             f"Buyer context (for reference only, do not fabricate markings from it): {(body.context or 'No additional context supplied.').strip()}"
         )
+        if get_llm_provider_mode() == "ollama":
+            try:
+                raw_analysis = await asyncio.to_thread(
+                    OllamaLocalLLMProvider().analyze_image_bytes,
+                    image_bytes=image_bytes,
+                    prompt=prompt,
+                )
+            except LocalLLMUnavailableError:
+                raise HTTPException(
+                    status_code=503,
+                    detail="Local AI model (Ollama) is currently unavailable for image inspection.",
+                )
+            if not raw_analysis:
+                raise HTTPException(status_code=502, detail="Local vision model returned no image analysis.")
+            analysis_text, extracted = _parse_image_analysis(raw_analysis)
+            return {
+                "success": True,
+                "enquiry_id": body.enquiry_id,
+                "information_source": "ollama_local_image_analysis",
+                "analysis": analysis_text[:8000],
+                "extracted": extracted,
+            }
+
         gen_config = None
         if hasattr(types, "GenerateContentConfig"):
             gen_config = types.GenerateContentConfig(
@@ -940,6 +1043,199 @@ _call_manager = CallManager(
 class StartCallBatchRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     batch_id: str = Field(min_length=32, max_length=32, pattern=r"^[a-f0-9]{32}$")
+
+
+class OmniDimensionSessionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    language: str = Field(default="en-IN", max_length=16)
+    session_id: str = Field(default="", max_length=128)
+    product_context: dict = Field(default_factory=dict)
+    supplier_summary: str = Field(default="", max_length=500)
+    matched_supplier_count: int = Field(default=0, ge=0, le=50)
+
+
+class OmniDimensionVoiceTurnRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    message: str = Field(default="", max_length=1200)
+    language: str = Field(default="en-IN", max_length=16)
+    product_context: dict = Field(default_factory=dict)
+    supplier_summary: str = Field(default="", max_length=500)
+    history: list[dict[str, str]] = Field(default_factory=list, max_length=20)
+
+
+@app.post("/v1/omnidimension/session")
+async def create_authenticated_omnidimension_session(
+    body: OmniDimensionSessionRequest,
+    authorization: str | None = Header(default=None),
+):
+    """Create an authenticated buyer OmniDimension Web Voice session with verified non-placeholder variables."""
+    from .telephony.voice_agent import (
+        build_omnidimension_call_variables,
+        sanitize_custom_variables,
+        sanitize_voice_value,
+    )
+
+    uid, token = _verify_request_token(authorization)
+    handle = set_request_token(token)
+    try:
+        profile = _get_active_profile(uid)
+        if profile["role"] != "buyer":
+            raise HTTPException(status_code=403, detail="Only authenticated buyers can start supplier voice calling sessions.")
+        _consume_agent_rate_limit(uid)
+
+        clean_lang = normalize_language(body.language, fallback=DEFAULT_LANGUAGE)
+        buyer_loc = (
+            (profile.get("deliveryAddress") or {}).get("formattedAddress")
+            if isinstance(profile.get("deliveryAddress"), dict)
+            else ""
+        ) or profile.get("location") or ""
+        raw_vars = {
+            "buyer_uid": uid,
+            "buyer_name": profile.get("name") or "",
+            "company_name": profile.get("companyName") or "",
+            "buyer_email": profile.get("email") or "",
+            "buyer_phone": profile.get("phone") or "",
+            "buyer_location": buyer_loc,
+            "calling_session_id": body.session_id or f"omni-session-{uid[:8]}",
+            "matched_supplier_count": body.matched_supplier_count,
+            "matched_suppliers": body.supplier_summary,
+            "__languages": clean_lang,
+        }
+        for key in (
+            "product_id",
+            "enquiry_id",
+            "order_id",
+            "product_name",
+            "model_number",
+            "machine_model",
+            "part_number",
+            "brand",
+            "product_description",
+            "specifications",
+            "delivery_location",
+            "required_delivery_date",
+        ):
+            if key in body.product_context:
+                raw_vars[key] = body.product_context[key]
+        raw_qty = body.product_context.get("quantity") or body.product_context.get("requested_quantity")
+        if isinstance(raw_qty, int) and raw_qty >= 1:
+            raw_vars["requested_quantity"] = raw_qty
+
+        clean_vars = sanitize_custom_variables(raw_vars)
+        session_vars = build_omnidimension_call_variables(
+            buyer_uid=uid,
+            buyer_name=clean_vars.get("buyer_name", ""),
+            buyer_company=clean_vars.get("company_name", ""),
+            buyer_email=clean_vars.get("buyer_email", ""),
+            buyer_phone=clean_vars.get("buyer_phone", ""),
+            buyer_location=buyer_loc,
+            calling_session_id=clean_vars.get("calling_session_id", ""),
+            product_id=clean_vars.get("product_id", ""),
+            enquiry_id=clean_vars.get("enquiry_id", ""),
+            order_id=clean_vars.get("order_id", ""),
+            product_name=clean_vars.get("product_name", ""),
+            part_number=clean_vars.get("part_number", ""),
+            model_number=clean_vars.get("model_number", ""),
+            machine_model=clean_vars.get("machine_model", ""),
+            brand=clean_vars.get("brand", ""),
+            quantity=int(raw_qty) if isinstance(raw_qty, int) and raw_qty >= 1 else 1,
+            product_description=clean_vars.get("product_description", ""),
+            specifications=clean_vars.get("specifications", ""),
+            delivery_location=clean_vars.get("delivery_location", ""),
+            required_by_date=clean_vars.get("required_delivery_date", ""),
+            language=clean_lang,
+            matched_supplier_count=body.matched_supplier_count,
+            matched_suppliers=clean_vars.get("matched_suppliers", ""),
+        )
+        readiness = inspect_live_provider_readiness(preferred="omnidimension")
+        if not readiness.get("omniDimensionReady"):
+            return {
+                "success": True,
+                "mode": "local_verified_voice",
+                "omniDimensionConfigured": False,
+                "wsUrl": "",
+                "sessionId": clean_vars.get("calling_session_id") or "",
+                "customVariablesApplied": session_vars,
+                "missingRequirements": [
+                    "OMNIDIMENSION_API_KEY and OMNIDIMENSION_AGENT_ID are required on the backend for live OmniDimension WebSession streaming."
+                ],
+                "greeting": _call_manager.voice_agent.buyer_assistant_turn(
+                    user_message="hello",
+                    language=clean_lang,
+                    buyer_context=clean_vars,
+                    product_context=clean_vars,
+                    supplier_summary=sanitize_voice_value(body.supplier_summary, 400),
+                )["reply"],
+            }
+
+        omni = OmniDimensionProvider()
+        try:
+            session_info = await omni.create_web_voice_session(custom_variables=session_vars)
+            return {
+                "success": True,
+                "mode": "omnidimension_live_web_session",
+                "omniDimensionConfigured": True,
+                "wsUrl": session_info.get("wsUrl") or "",
+                "sessionId": session_info.get("sessionId") or clean_vars.get("calling_session_id") or "",
+                "customVariablesApplied": session_info.get("customVariablesApplied") or clean_vars,
+                "missingRequirements": [],
+            }
+        except TelephonyProviderError as exc:
+            return {
+                "success": True,
+                "mode": "local_verified_voice",
+                "omniDimensionConfigured": True,
+                "wsUrl": "",
+                "sessionId": clean_vars.get("calling_session_id") or "",
+                "customVariablesApplied": clean_vars,
+                "missingRequirements": [f"OmniDimension live WebSession unavailable ({exc}); verified interactive voice pipeline remains active."],
+            }
+    finally:
+        reset_request_token(handle)
+
+
+@app.post("/v1/omnidimension/voice-turn")
+async def run_authenticated_buyer_voice_turn(
+    body: OmniDimensionVoiceTurnRequest,
+    authorization: str | None = Header(default=None),
+):
+    """Run an authenticated buyer-side voice assistant turn injected with verified buyer + product + supplier context."""
+    from .telephony.voice_agent import sanitize_custom_variables, sanitize_voice_value
+
+    uid, token = _verify_request_token(authorization)
+    handle = set_request_token(token)
+    try:
+        profile = _get_active_profile(uid)
+        if profile["role"] != "buyer":
+            raise HTTPException(status_code=403, detail="Only buyers may access the supplier calling assistant.")
+        _consume_agent_rate_limit(uid)
+
+        clean_lang = normalize_language(body.language, fallback=DEFAULT_LANGUAGE)
+        buyer_ctx = sanitize_custom_variables({
+            "buyer_uid": uid,
+            "buyer_name": profile.get("name") or "",
+            "company_name": profile.get("companyName") or "",
+            "buyer_email": profile.get("email") or "",
+            "buyer_phone": profile.get("phone") or "",
+            "buyer_location": (
+                (profile.get("deliveryAddress") or {}).get("formattedAddress")
+                if isinstance(profile.get("deliveryAddress"), dict)
+                else ""
+            ) or profile.get("location") or "",
+        })
+        product_ctx = sanitize_custom_variables(body.product_context)
+        result = await asyncio.to_thread(
+            _call_manager.voice_agent.buyer_assistant_turn,
+            user_message=body.message,
+            language=clean_lang,
+            buyer_context=buyer_ctx,
+            product_context=product_ctx,
+            supplier_summary=sanitize_voice_value(body.supplier_summary, 400),
+            history=body.history,
+        )
+        return {"success": True, "language": clean_lang, **result}
+    finally:
+        reset_request_token(handle)
 
 
 @app.get("/v1/calls/config")

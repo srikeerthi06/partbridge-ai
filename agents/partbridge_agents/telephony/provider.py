@@ -40,6 +40,18 @@ class CallInitiationRequest:
     stream_ws_url: Optional[str] = None
     session_id: Optional[str] = None
     require_test_allowlist: bool = False
+    buyer_uid: str = ""
+    buyer_name: str = ""
+    buyer_company_name: str = ""
+    buyer_email: str = ""
+    buyer_phone: str = ""
+    buyer_location: str = ""
+    product_id: str = ""
+    enquiry_id: str = ""
+    product_description: str = ""
+    specifications: str = ""
+    delivery_location: str = ""
+    required_by_date: str = ""
 
 
 @dataclass

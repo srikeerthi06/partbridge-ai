@@ -231,6 +231,8 @@ def test_exotel_and_twilio_requests_cancel_proxy_sig_and_webhook_persistence(mon
     from partbridge_agents.telephony.provider import TelephonyProviderError
 
     monkeypatch.delenv("TEST_CALL_ALLOWLIST_NUMBER", raising=False)
+    monkeypatch.delenv("TEST_CALL_ALLOWLIST_NUMBERS", raising=False)
+    monkeypatch.delenv("ALLOW_OPTED_IN_SUPPLIER_CALLS", raising=False)
     monkeypatch.setenv("FIREBASE_FUNCTIONS_EMULATOR", "http://127.0.0.1:5001")
     monkeypatch.setenv("PARTBRIDGE_TELEPHONY_INTERNAL_KEY", "test-internal-key-xyz")
     monkeypatch.setenv("EXOTEL_ACCOUNT_SID", "exo-sid")
@@ -352,6 +354,8 @@ def test_stage10_3_authenticated_websocket_audio_bridge_exotel_and_twilio(monkey
     from partbridge_agents.telephony.call_security import create_stream_token
 
     monkeypatch.delenv("TEST_CALL_ALLOWLIST_NUMBER", raising=False)
+    monkeypatch.delenv("TEST_CALL_ALLOWLIST_NUMBERS", raising=False)
+    monkeypatch.delenv("ALLOW_OPTED_IN_SUPPLIER_CALLS", raising=False)
     monkeypatch.setenv("FIREBASE_FUNCTIONS_EMULATOR", "http://127.0.0.1:5001")
     monkeypatch.setenv("PARTBRIDGE_TELEPHONY_INTERNAL_KEY", "test-ws-secret")
     monkeypatch.setenv("PARTBRIDGE_LLM_PROVIDER", "ollama")
@@ -495,6 +499,8 @@ def test_stage10_3_twilio_mulaw_websocket_and_call_isolation(monkeypatch):
     import partbridge_agents.api as api_mod
 
     monkeypatch.delenv("TEST_CALL_ALLOWLIST_NUMBER", raising=False)
+    monkeypatch.delenv("TEST_CALL_ALLOWLIST_NUMBERS", raising=False)
+    monkeypatch.delenv("ALLOW_OPTED_IN_SUPPLIER_CALLS", raising=False)
     monkeypatch.setenv("FIREBASE_FUNCTIONS_EMULATOR", "http://127.0.0.1:5001")
     monkeypatch.setenv("PARTBRIDGE_TELEPHONY_INTERNAL_KEY", "test-ws-secret-tw")
     monkeypatch.setenv("PARTBRIDGE_LLM_PROVIDER", "ollama")
@@ -575,6 +581,12 @@ def test_stage10_3_twilio_mulaw_websocket_and_call_isolation(monkeypatch):
         mulaw_in = _b64.b64encode(pcm16_to_mulaw(_struct.pack("<160h", *([3500] * 160)))).decode("ascii")
         ws.send_json({"event": "media", "streamSid": "MZ123", "media": {"payload": mulaw_in}})
         ws.send_json({"event": "dtmf", "dtmf": {"digit": "9"}})  # Opt-out via DTMF 9
+        # Wait for server finally block (persist_stream_outcome + close) to finish
+        for _ in range(200):
+            try:
+                ws.receive_json()
+            except WebSocketDisconnect:
+                break
 
     assert persisted[-1]["callId"] == call_a
     assert persisted[-1]["sessionId"] == f"sess_{call_a[:6]}"
@@ -627,6 +639,8 @@ def test_api_call_manager_internal_fn_works_without_user_jwt(monkeypatch):
         return _FakeResp()
 
     monkeypatch.delenv("TEST_CALL_ALLOWLIST_NUMBER", raising=False)
+    monkeypatch.delenv("TEST_CALL_ALLOWLIST_NUMBERS", raising=False)
+    monkeypatch.delenv("ALLOW_OPTED_IN_SUPPLIER_CALLS", raising=False)
     monkeypatch.setenv("FIREBASE_FUNCTIONS_EMULATOR", "http://127.0.0.1:5001")
     monkeypatch.setenv("PARTBRIDGE_TELEPHONY_INTERNAL_KEY", "test-internal-key")
     monkeypatch.setattr("partbridge_agents.telephony.call_manager.requests.post", _fake_post)
@@ -649,7 +663,11 @@ def test_real_test_call_allowlist_single_target_and_provider_readiness(monkeypat
 
     # Clear live provider creds & allowlist first
     for var in (
-        "TEST_CALL_ALLOWLIST_NUMBER", "PARTBRIDGE_REAL_TEST_PROVIDER",
+        "TEST_CALL_ALLOWLIST_NUMBER", "TEST_CALL_ALLOWLIST_NUMBERS",
+        "ALLOW_OPTED_IN_SUPPLIER_CALLS", "ALLOW_MULTI_SUPPLIER_REAL_CALLS",
+        "OMNIDIMENSION_API_KEY", "OMNIDIMENSION_AGENT_ID",
+        "OMNIDIM_API_KEY", "OMNIDIM_AGENT_ID",
+        "PARTBRIDGE_REAL_TEST_PROVIDER",
         "EXOTEL_ACCOUNT_SID", "EXOTEL_API_KEY", "EXOTEL_API_TOKEN",
         "EXOTEL_EXOPHONE", "EXOTEL_VOICEBOT_APP_ID",
         "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_PHONE_NUMBER",
@@ -851,7 +869,9 @@ def test_omnidimension_provider_dispatch_logs_signatures_and_14_field_extract(mo
     assert posted[0][1]["Authorization"] == "Bearer omni-secret-test"
     assert posted[0][2]["agent_id"] == 4512
     assert posted[0][2]["__post_call_actions"]["webhook"]["enabled"] is True
-    assert len(posted[0][2]["__post_call_actions"]["webhook"]["extracted_variables"]) == 14
+    schema_keys = {item["key"] for item in posted[0][2]["__post_call_actions"]["webhook"]["extracted_variables"]}
+    assert len(schema_keys) >= 18
+    assert {"bulk_pricing", "minimum_order_quantity", "payment_terms", "supplier_remarks"}.issubset(schema_keys)
 
     fetched = asyncio.run(omni.fetch_call_log("omni-log-99"))
     assert fetched["summary"] == "Fetched log from GET endpoint"
@@ -1010,4 +1030,206 @@ def test_voice_agent_asks_all_six_supplier_questions_across_languages(monkeypatc
         assert "compatible" in reply_lower
         assert "partbridge" in reply_lower
         assert q2["should_end"] is False
+
+
+def test_voice_sanitization_and_opening_prompt_never_emit_placeholders():
+    from partbridge_agents.telephony.voice_agent import (
+        sanitize_custom_variables,
+        sanitize_voice_value,
+    )
+
+    assert sanitize_voice_value("Buyer Name") == ""
+    assert sanitize_voice_value("{{company_name}}") == ""
+    assert sanitize_voice_value("Product Quantity") == ""
+    assert sanitize_voice_value("Ravi Kulkarni") == "Ravi Kulkarni"
+
+    cleaned = sanitize_custom_variables({
+        "buyer_name": "Buyer Name",
+        "company_name": "Vidarbha Gears Pvt Ltd",
+        "product_name": "{{product}}",
+        "part_number": "SKF-6205",
+        "quantity": 8,
+    })
+    assert "buyer_name" not in cleaned
+    assert "product_name" not in cleaned
+    assert cleaned["company_name"] == "Vidarbha Gears Pvt Ltd"
+    assert cleaned["quantity"] == 8
+
+    agent = SupplierCallingAgent()
+    greeting_with_ctx = agent.opening_prompt(
+        part_name="Ball Bearing",
+        part_number="6205",
+        brand="SKF",
+        quantity=5,
+        language="en-IN",
+        buyer_name="Ravi Kulkarni",
+        buyer_company="Vidarbha Gears Pvt Ltd",
+    )
+    assert "Ravi Kulkarni" in greeting_with_ctx
+    assert "Vidarbha Gears Pvt Ltd" in greeting_with_ctx
+    assert "Buyer Name" not in greeting_with_ctx
+
+    greeting_missing = agent.opening_prompt(
+        part_name="Ball Bearing",
+        part_number="6205",
+        brand="SKF",
+        quantity=5,
+        language="en-IN",
+        buyer_name="Buyer Name",
+        buyer_company="{{company_name}}",
+    )
+    assert "Buyer Name" not in greeting_missing
+    assert "{{" not in greeting_missing
+    assert "verified industrial buyer" in greeting_missing
+
+
+def test_call_manager_mock_demo_never_uses_live_provider(monkeypatch):
+    from partbridge_agents.telephony.omnidimension_provider import OmniDimensionProvider
+
+    monkeypatch.setenv("OMNIDIMENSION_API_KEY", "live-key-should-not-fire")
+    monkeypatch.setenv("OMNIDIMENSION_AGENT_ID", "999")
+    live_omni = OmniDimensionProvider()
+    mgr = CallManager(
+        provider=live_omni,
+        dispatch_fn=lambda n, p: {"success": True},
+        internal_fn=lambda n, p: {"success": True},
+    )
+    snap = asyncio.run(
+        mgr.start_batch(
+            batch_id="a" * 32,
+            buyer_uid="buyer-mock",
+            caller_token="tok",
+            targets=[{
+                "callId": "b" * 32,
+                "supplierUid": "sup-1",
+                "toPhone": "+910000000000",
+                "supplierCompanyName": "Mock Test Supplier",
+                "productName": "Part 29",
+                "partNumber": "29",
+                "quantity": 2,
+                "language": "en-IN",
+            }],
+            max_concurrent_calls=1,
+            language="en-IN",
+            call_mode="mock_demo",
+        )
+    )
+    assert snap["isDemoMode"] is True
+    assert snap["mode"] == "mock_demo"
+
+
+def test_omnidimension_dynamic_buyer_spec_context_and_demo_transcript(monkeypatch):
+    from partbridge_agents.telephony.voice_agent import (
+        SupplierCallingAgent,
+        build_omnidimension_call_variables,
+        sanitize_spoken_reply,
+    )
+
+    # 1. Placeholder sanitization catches literal labels & template braces while preserving real fallback text
+    assert sanitize_spoken_reply("Hello Buyer Name from {{company_name}}", "Hello there") == "Hello there"
+    assert sanitize_spoken_reply("Hello Aarav from Apex", "Hello there") == "Hello Aarav from Apex"
+
+    # 2. build_omnidimension_call_variables populates canonical + alias keys cleanly with zero placeholders
+    vars_full = build_omnidimension_call_variables(
+        buyer_uid="b-1",
+        buyer_name="Aarav Sharma",
+        buyer_company="Apex Precision Works",
+        supplier_company="Vidarbha Bearings & Spares",
+        product_name="Spindle Bearing",
+        part_number="7008C",
+        machine_model="HAAS-VF2",
+        brand="FAG",
+        quantity=6,
+        product_description="Angular contact spindle bearing",
+        specifications="40mm bore, 68mm OD, P4 precision",
+        delivery_location="Hingna MIDC, Nagpur",
+        language="en-IN",
+    )
+    assert vars_full["buyer_name"] == "Aarav Sharma"
+    assert vars_full["buyer_company"] == "Apex Precision Works"
+    assert vars_full["company_name"] == "Apex Precision Works"
+    assert vars_full["supplier_company"] == "Vidarbha Bearings & Spares"
+    assert vars_full["product_name"] == "Spindle Bearing"
+    assert vars_full["model_number"] == "HAAS-VF2"
+    assert vars_full["product_quantity"] == 6
+    assert vars_full["specifications"] == "40mm bore, 68mm OD, P4 precision"
+    assert "Aarav Sharma" in vars_full["opening_line"]
+    assert "Apex Precision Works" in vars_full["opening_line"]
+    assert "40mm bore" in vars_full["opening_line"]
+
+    # Missing or placeholder inputs produce honest non-placeholder defaults cleanly
+    vars_missing = build_omnidimension_call_variables(
+        buyer_name="Buyer Name",
+        buyer_company="{{company_name}}",
+        product_name="Product Name",
+        part_number="6205",
+        specifications="N/A",
+        language="en-IN",
+    )
+    for v in vars_missing.values():
+        if isinstance(v, str):
+            assert "{{" not in v
+            assert "Buyer Name" not in v
+            assert "Company Name" not in v
+            assert "Product Name" not in v
+
+    # 3. CallManager mock_demo passes real buyer/company/supplier/description/spec context into transcript
+    monkeypatch.setenv("LLM_PROVIDER", "deterministic")
+    persisted = []
+
+    def _fake_dispatch(name, payload):
+        if name == "recordCallOutcome":
+            persisted.append(payload)
+        return {"success": True}
+
+    mgr = CallManager(
+        provider=MockDemoTelephonyProvider(step_delay_sec=0.0),
+        dispatch_fn=_fake_dispatch,
+        internal_fn=lambda n, p: {"success": True},
+    )
+
+    async def _run_batch():
+        await mgr.start_batch(
+            batch_id="d" * 32,
+            buyer_uid="buyer-1",
+            caller_token="tok-1",
+            targets=[{
+                "callId": "e" * 32,
+                "supplierUid": "sup-1",
+                "toPhone": "+910000000000",
+                "supplierCompanyName": "Vidarbha Bearings & Spares",
+                "productName": "Angular Spindle Bearing",
+                "partNumber": "7008C",
+                "brand": "FAG",
+                "machineModel": "HAAS-VF2",
+                "quantity": 6,
+                "language": "en-IN",
+                "recordingConsent": True,
+                "buyerName": "Aarav Sharma",
+                "buyerCompanyName": "Apex Precision Works",
+                "productDescription": "High-speed CNC spindle bearing",
+                "specifications": "40mm ID x 68mm OD x 15mm, ceramic balls",
+                "deliveryLocation": "Hingna MIDC, Nagpur",
+            }],
+            max_concurrent_calls=1,
+            language="en-IN",
+            call_mode="mock_demo",
+        )
+        tasks = mgr._batch_tasks.get("d" * 32) or []
+        if tasks:
+            await asyncio.gather(*tasks)
+
+    asyncio.run(_run_batch())
+    final_call = mgr.get_batch_snapshot("d" * 32, "buyer-1")["calls"][0]
+    assert final_call["status"] == "completed"
+    transcript = final_call["transcript"] or ""
+    assert "Aarav Sharma" in transcript
+    assert "Apex Precision Works" in transcript
+    assert "Vidarbha Bearings & Spares" in transcript
+    assert "40mm ID x 68mm OD" in transcript
+    assert "Buyer Name" not in transcript
+    assert "{{" not in transcript
+    assert final_call["extracted"]["informationSource"] == "phone_call_unconfirmed"
+
+
 

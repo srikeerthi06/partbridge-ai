@@ -90,6 +90,7 @@ export const BuyerCallPanel: React.FC<{
   const [callQty, setCallQty] = useState(quantity);
   const [authorizedChecked, setAuthorizedChecked] = useState(false);
   const [disclosureChecked, setDisclosureChecked] = useState(false);
+  const [practiceSimConfirmed, setPracticeSimConfirmed] = useState(false);
   const [testCallConfirmed, setTestCallConfirmed] = useState(false);
   const [launching, setLaunching] = useState(false);
 
@@ -126,6 +127,7 @@ export const BuyerCallPanel: React.FC<{
     setCallMode('mock_demo');
     setAuthorizedChecked(false);
     setDisclosureChecked(false);
+    setPracticeSimConfirmed(false);
     setTestCallConfirmed(false);
     setCallQty(quantity > 0 ? quantity : 1);
     setCallPurpose(
@@ -192,6 +194,7 @@ export const BuyerCallPanel: React.FC<{
   };
 
   const eligibleListings = preparedSuppliers.filter((s) => s.aiCallEligible).map((s) => s.listingId);
+  const ineligibleSuppliers = preparedSuppliers.filter((s) => !s.aiCallEligible);
   const effectiveRealReadiness: RealTestCallReadiness | null = apiCallConfig || realTestReadiness;
   const realProviderReady = Boolean(realTestReadiness?.providerReady && (apiCallConfig ? apiCallConfig.providerReady : true));
   const realAllowlistMatchCount = preparedSuppliers.filter((s) => s.aiCallEligible && s.matchesTestAllowlist).length;
@@ -203,6 +206,16 @@ export const BuyerCallPanel: React.FC<{
     realAllowlistMatchCount !== 1 ||
     !testCallConfirmed
   );
+  const canLaunchMockMode = callMode === 'mock_demo' && (
+    preparedSuppliers.length > 0 && practiceSimConfirmed
+  );
+  const canSelectRealMode = Boolean(
+    selectedListingIds.length === 1 &&
+    eligibleListings.length === 1 &&
+    realProviderReady &&
+    effectiveRealReadiness?.allowlistConfigured &&
+    realAllowlistMatchCount === 1
+  );
 
   const handleAuthorizeAndCall = async (e: FormEvent) => {
     e.preventDefault();
@@ -210,11 +223,11 @@ export const BuyerCallPanel: React.FC<{
       setPrepError('Both explicit authorization checkboxes must be checked before starting calls.');
       return;
     }
-    if (eligibleListings.length === 0) {
-      setPrepError('No selected supplier has an opted-in, verified phone number.');
-      return;
-    }
     if (callMode === 'real_test') {
+      if (eligibleListings.length === 0) {
+        setPrepError('No selected supplier has an opted-in, verified phone number.');
+        return;
+      }
       if (selectedListingIds.length !== 1 || eligibleListings.length !== 1) {
         setPrepError('Real test calls never allow batch calling. Select exactly 1 supplier.');
         return;
@@ -227,6 +240,9 @@ export const BuyerCallPanel: React.FC<{
         setPrepError('Real supplier calls are currently unavailable.');
         return;
       }
+    } else if (!practiceSimConfirmed) {
+      setPrepError('Please confirm Simulated Practice Mode below to run safe mock calls without placing real phone calls.');
+      return;
     }
     const user = auth.currentUser;
     if (!user || !HAS_API_ENDPOINT) {
@@ -234,8 +250,11 @@ export const BuyerCallPanel: React.FC<{
       return;
     }
 
+    const targetListingIds = callMode === 'real_test'
+      ? eligibleListings
+      : preparedSuppliers.map((s) => s.listingId);
     const effectiveConcurrent = callMode === 'real_test' ? 1 : maxConcurrent;
-    const fp = `${callMode}|${eligibleListings.sort().join(',')}|${callQty}|${callLanguage}|${effectiveConcurrent}|${callPurpose}`;
+    const fp = `${callMode}|${[...targetListingIds].sort().join(',')}|${callQty}|${callLanguage}|${effectiveConcurrent}|${callPurpose}|${practiceSimConfirmed}`;
     if (!attemptRef.current || attemptRef.current.fingerprint !== fp) {
       attemptRef.current = { fingerprint: fp, key: crypto.randomUUID() };
     }
@@ -245,7 +264,7 @@ export const BuyerCallPanel: React.FC<{
     try {
       const authRes = await authorizeBuyerCallBatch({
         idempotencyKey: attemptRef.current.key,
-        listingIds: eligibleListings,
+        listingIds: targetListingIds,
         quantity: callQty,
         machineModel,
         partNumber,
@@ -256,6 +275,7 @@ export const BuyerCallPanel: React.FC<{
         buyerConfirmation: true,
         recordingNoticeAcknowledged: true,
         callMode,
+        ...(callMode === 'mock_demo' && practiceSimConfirmed ? { practiceSimulationConfirmed: true } : {}),
         ...(callMode === 'real_test' ? { testCallConfirmation: true } : {}),
       });
       const idToken = await user.getIdToken();
@@ -534,38 +554,49 @@ export const BuyerCallPanel: React.FC<{
                 <button
                   type="button"
                   disabled={launching}
+                  aria-pressed={callMode === 'mock_demo'}
                   onClick={() => {
                     setCallMode('mock_demo');
                     setTestCallConfirmed(false);
                     setPrepError('');
                   }}
-                  className={`rounded-xl border px-3 py-2 text-left transition ${
+                  className={`rounded-xl border-2 px-3 py-2 text-left transition ${
                     callMode === 'mock_demo'
-                      ? 'border-cyan-400/60 bg-cyan-500/15 text-white'
+                      ? 'border-[#38BDF8] bg-[#38BDF8]/15 text-white ring-2 ring-[#38BDF8]/25'
                       : 'border-white/10 bg-[#0C1324] text-slate-300 hover:bg-white/5'
                   }`}
                 >
-                  <p className="font-semibold">Simulated Call (Practice)</p>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold">Simulated Call (Practice)</span>
+                    {callMode === 'mock_demo' && (
+                      <span className="rounded-full bg-[#38BDF8] px-2 py-0.5 text-[10px] font-bold text-[#06121F]">SELECTED</span>
+                    )}
+                  </div>
                   <p className="text-[11px] text-slate-400">Safe practice AI call · Supports batch selection</p>
                 </button>
                 <button
                   type="button"
-                  disabled={launching}
+                  aria-pressed={callMode === 'real_test'}
+                  disabled={launching || !canSelectRealMode}
                   onClick={() => {
+                    if (!canSelectRealMode) return;
                     setCallMode('real_test');
                     setMaxConcurrent(1);
+                    setPracticeSimConfirmed(false);
                     setTestCallConfirmed(false);
                     setPrepError('');
                   }}
-                  className={`rounded-xl border px-3 py-2 text-left transition ${
-                    callMode === 'real_test'
-                      ? 'border-rose-400/60 bg-rose-500/15 text-white'
-                      : 'border-white/10 bg-[#0C1324] text-slate-300 hover:bg-white/5'
+                  className={`rounded-xl border-2 px-3 py-2 text-left transition ${
+                    !canSelectRealMode
+                      ? 'border-white/10 bg-[#070B14] text-slate-500 opacity-55 cursor-not-allowed'
+                      : callMode === 'real_test'
+                        ? 'border-rose-400 bg-rose-500/15 text-white'
+                        : 'border-white/10 bg-[#0C1324] text-slate-300 hover:bg-white/5'
                   }`}
                 >
                   <p className="font-semibold">Real Test Call (Restricted)</p>
                   <p className="text-[11px] text-slate-400">
-                    Approved test # only: {effectiveRealReadiness?.maskedAllowlistPhone || 'Not set'} · Single supplier
+                    {realProviderReady ? `Approved test #: ${effectiveRealReadiness?.maskedAllowlistPhone || 'Not set'}` : 'Disabled — Missing telephony config'}
                   </p>
                 </button>
               </div>
@@ -665,8 +696,20 @@ export const BuyerCallPanel: React.FC<{
             <div className="space-y-2">
               <label className="flex items-start gap-2 rounded-xl border border-amber-400/30 bg-amber-500/10 p-3 text-amber-100">
                 <input type="checkbox" checked={authorizedChecked} disabled={launching} onChange={(e) => setAuthorizedChecked(e.target.checked)} className="mt-0.5" />
-                <span>I explicitly authorize PARTBRIDGE AI to call the {eligibleListings.length} eligible supplier(s) above on my behalf (max {maxConcurrent} concurrent call(s)).</span>
+                <span>
+                  {callMode === 'mock_demo'
+                    ? `I explicitly authorize Simulated Practice Calls for ${practiceSimConfirmed ? preparedSuppliers.length : eligibleListings.length} supplier(s) (zero real phone dialling).`
+                    : `I explicitly authorize PARTBRIDGE AI to call the ${eligibleListings.length} eligible supplier(s) above on my behalf (max ${maxConcurrent} concurrent call(s)).`}
+                </span>
               </label>
+              {callMode === 'mock_demo' && (
+                <label className="flex items-start gap-2 rounded-xl border border-cyan-400/30 bg-cyan-500/10 p-3 text-cyan-100">
+                  <input type="checkbox" checked={practiceSimConfirmed} disabled={launching} onChange={(e) => setPracticeSimConfirmed(e.target.checked)} className="mt-0.5" />
+                  <span>
+                    <strong>Simulation Confirmation:</strong> Run <strong>Simulated Practice Mode</strong> on {preparedSuppliers.length} selected supplier(s) via MockDemoTelephonyProvider with zero real calls{ineligibleSuppliers.length > 0 ? ` (${ineligibleSuppliers.length} without opt-in consent)` : ''}.
+                  </span>
+                </label>
+              )}
               <label className="flex items-start gap-2 rounded-xl border border-white/10 bg-[#070B16] p-3 text-slate-300">
                 <input type="checkbox" checked={disclosureChecked} disabled={launching} onChange={(e) => setDisclosureChecked(e.target.checked)} className="mt-0.5" />
                 <span>{policyNotice || 'I acknowledge AI disclosure, recording/consent policies, and that phone results are advisory until the supplier issues a confirmed quotation.'}</span>
@@ -692,7 +735,7 @@ export const BuyerCallPanel: React.FC<{
                 <button type="button" disabled={launching} onClick={onCloseModal} className="rounded-xl border border-white/15 px-4 py-2 text-slate-300">Cancel</button>
                 <button
                   type="submit"
-                  disabled={launching || eligibleListings.length === 0 || !authorizedChecked || !disclosureChecked || isRealModeBlocked}
+                  disabled={launching || !authorizedChecked || !disclosureChecked || (callMode === 'real_test' ? isRealModeBlocked : !canLaunchMockMode)}
                   className={`rounded-xl px-4 py-2 font-semibold text-white disabled:opacity-40 ${
                     callMode === 'real_test' ? 'bg-rose-600 hover:bg-rose-500' : 'bg-emerald-600 hover:bg-emerald-500'
                   }`}
@@ -701,7 +744,7 @@ export const BuyerCallPanel: React.FC<{
                     ? 'Starting Calls…'
                     : callMode === 'real_test'
                       ? 'Confirm & Start REAL TEST CALL (1)'
-                      : `Authorize & Call (${eligibleListings.length})`}
+                      : `Authorize & Call (${practiceSimConfirmed ? preparedSuppliers.length : eligibleListings.length})`}
                 </button>
               </div>
             </div>

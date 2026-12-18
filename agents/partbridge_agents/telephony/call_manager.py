@@ -19,6 +19,7 @@ from .call_security import (
     get_internal_telephony_headers,
     get_test_call_allowlist_number,
     inspect_live_provider_readiness,
+    is_multi_supplier_real_calls_enabled,
 )
 from .exotel_provider import ExotelProvider
 from .omnidimension_provider import OmniDimensionProvider, parse_omnidimension_extraction
@@ -47,11 +48,17 @@ def _functions_base_url() -> str:
 
 
 def _call_with_internal_header(name: str, payload: dict[str, Any]) -> dict[str, Any]:
-    """Call Firebase Cloud Function with both ContextVar user token and internal telephony header."""
+    """Call Firebase Cloud Function or in-process Python marketplace backend with user token + internal auth."""
     ctx = getattr(_tools_mod, "_id_token", None) or getattr(_tools_mod, "token_context", None)
     token = ctx.get() if ctx is not None else None
     if not token:
         return {"success": False, "error": "Authenticated user context is missing."}
+    from ..marketplace import should_use_python_marketplace_backend
+
+    if should_use_python_marketplace_backend():
+        get_internal_telephony_headers()
+        return _tools_mod._call_python_backend(name, payload, token, internal_authorized=True)
+
     headers = {
         "Authorization": f"Bearer {token}",
         "Content-Type": "application/json",
@@ -73,12 +80,20 @@ def _call_with_internal_header(name: str, payload: dict[str, Any]) -> dict[str, 
 
 
 def _call_internal_telephony_fn(name: str, payload: dict[str, Any]) -> dict[str, Any]:
-    """Call backend-only Firebase Cloud Function authenticated by internal telephony key."""
+    """Call backend-only Firebase Cloud Function or in-process Python marketplace backend authenticated by internal key."""
     try:
         headers = {
             "Content-Type": "application/json",
             **get_internal_telephony_headers(),
         }
+        from ..marketplace import MarketplaceError, execute_rpc, should_use_python_marketplace_backend
+
+        if should_use_python_marketplace_backend():
+            try:
+                return execute_rpc(name, payload, internal_authorized=True)
+            except MarketplaceError as exc:
+                return {"success": False, "error": exc.message}
+
         response = requests.post(
             f"{_functions_base_url()}/{name}",
             json={"data": payload},
@@ -201,14 +216,22 @@ class CallManager:
             return self.get_batch_snapshot(batch_id, buyer_uid)
 
         if effective_mode == "real_test":
-            if len(targets) != 1:
-                raise ValueError("Real test calls permit exactly 1 supplier; real batch calls are disabled.")
-            assert_real_call_allowed(str(targets[0].get("toPhone") or ""))
+            if len(targets) < 1:
+                raise ValueError("Select at least 1 supplier for calling.")
+            if len(targets) > 1 and not is_multi_supplier_real_calls_enabled():
+                raise ValueError("Real test calls permit 1 supplier unless ALLOW_MULTI_SUPPLIER_REAL_CALLS=true is set.")
+            if len(targets) > 5:
+                raise ValueError("Maximum 5 suppliers per sequential AI calling batch.")
+            for _target in targets:
+                assert_real_call_allowed(str(_target.get("toPhone") or ""))
             active_provider = self._resolve_batch_provider("real_test", live_provider_name)
             assert_calling_hours_allowed(effective_mode)
             max_conc = 1
         else:
-            active_provider = self.provider
+            if isinstance(self.provider, (OmniDimensionProvider, ExotelProvider, TwilioProvider)):
+                active_provider = MockDemoTelephonyProvider()
+            else:
+                active_provider = self.provider
             max_conc = max(1, min(int(max_concurrent_calls), 3))
 
         self._cancelled_batches.discard(batch_id)
@@ -240,6 +263,17 @@ class CallManager:
                 brand=str(t.get("brand") or ""),
                 machine_model=str(t.get("machineModel") or ""),
                 recording_consent=bool(t.get("recordingConsent")),
+                buyer_name=str(t.get("buyerName") or ""),
+                buyer_company_name=str(t.get("buyerCompanyName") or ""),
+                buyer_email=str(t.get("buyerEmail") or ""),
+                buyer_phone=str(t.get("buyerPhone") or ""),
+                buyer_location=str(t.get("buyerLocation") or ""),
+                product_id=str(t.get("productId") or ""),
+                enquiry_id=str(t.get("enquiryId") or ""),
+                product_description=str(t.get("productDescription") or ""),
+                specifications=str(t.get("specifications") or ""),
+                delivery_location=str(t.get("deliveryLocation") or ""),
+                required_by_date=str(t.get("requiredByDate") or ""),
             )
             self._calls[call_id] = tc
             tracked.append(tc)
@@ -381,6 +415,18 @@ class CallManager:
                             stream_ws_url=stream_ws_url,
                             session_id=tc.session_id,
                             require_test_allowlist=require_test_allowlist,
+                            buyer_uid=tc.buyer_uid,
+                            buyer_name=tc.buyer_name,
+                            buyer_company_name=tc.buyer_company_name,
+                            buyer_email=tc.buyer_email,
+                            buyer_phone=tc.buyer_phone,
+                            buyer_location=tc.buyer_location,
+                            product_id=tc.product_id,
+                            enquiry_id=tc.enquiry_id,
+                            product_description=tc.product_description,
+                            specifications=tc.specifications,
+                            delivery_location=tc.delivery_location,
+                            required_by_date=tc.required_by_date,
                         )
                         resp = await active_provider.initiate_call(req)
                         tc.provider_call_id = resp.provider_call_id
@@ -409,10 +455,17 @@ class CallManager:
                                 self.voice_agent,
                                 part_name=tc.product_name,
                                 part_number=tc.part_number,
-                                brand=target.get("brand") or "",
-                                machine_model=target.get("machineModel") or "",
+                                brand=target.get("brand") or tc.brand or "",
+                                machine_model=target.get("machineModel") or tc.machine_model or "",
                                 quantity=tc.quantity,
                                 language=tc.language,
+                                buyer_name=tc.buyer_name,
+                                buyer_company=tc.buyer_company_name,
+                                supplier_company=tc.supplier_company_name,
+                                product_description=tc.product_description,
+                                specifications=tc.specifications,
+                                delivery_location=tc.delivery_location,
+                                required_by_date=tc.required_by_date,
                             )
                             tc.status = "completed"
                             tc.duration_seconds = 18
@@ -421,6 +474,36 @@ class CallManager:
                             tc.extracted = self._format_extract(extract)
                             tc.opt_out_requested = extract.opt_out_requested
                             await self._persist_outcome(caller_token, tc)
+                        elif active_provider.provider_name == "omnidimension" and tc.provider_call_id:
+                            poll_interval = float(os.getenv("OMNIDIMENSION_POLL_INTERVAL_SEC", "5.0"))
+                            max_polls = int(os.getenv("OMNIDIMENSION_MAX_POLLS", "48"))
+                            for _ in range(max_polls):
+                                if tc.batch_id in self._cancelled_batches or tc.status in TERMINAL_CALL_STATUSES:
+                                    break
+                                await asyncio.sleep(poll_interval)
+                                if tc.batch_id in self._cancelled_batches or tc.status in TERMINAL_CALL_STATUSES:
+                                    break
+                                try:
+                                    log_raw = await active_provider.fetch_call_log(tc.provider_call_id)
+                                    if isinstance(log_raw, dict):
+                                        log_data = log_raw.get("data") if isinstance(log_raw.get("data"), dict) else (log_raw.get("call_log") if isinstance(log_raw.get("call_log"), dict) else log_raw)
+                                        ev = active_provider.parse_webhook_event(log_data)
+                                        if ev.status in ("initiating", "ringing", "connected") or ev.status in TERMINAL_CALL_STATUSES:
+                                            if ev.status != tc.status:
+                                                tc.status = ev.status
+                                            if ev.duration_seconds > 0:
+                                                tc.duration_seconds = ev.duration_seconds
+                                        if ev.status in TERMINAL_CALL_STATUSES:
+                                            parsed_poll = parse_omnidimension_extraction(log_data)
+                                            tc.call_summary = str(parsed_poll.get("call_summary") or tc.call_summary)
+                                            tc.extracted = parsed_poll.get("extracted") or tc.extracted
+                                            tc.transcript = parsed_poll.get("transcript") if req.recording_consent else None
+                                            tc.opt_out_requested = bool(parsed_poll.get("opt_out_requested") or tc.opt_out_requested)
+                                            await self._persist_outcome(caller_token, tc)
+                                            break
+                                        await self._persist_outcome(caller_token, tc)
+                                except Exception as _poll_exc:
+                                    logger.warning("OmniDimension poll retry: %s", type(_poll_exc).__name__)
                         return
                     except TelephonyProviderError as exc:
                         tc.status = "failed"
@@ -450,16 +533,20 @@ class CallManager:
             "condition": extract.condition,
             "unitPrice": extract.unit_price,
             "currency": extract.currency,
+            "bulkPricing": extract.bulk_pricing,
+            "moq": extract.moq,
             "deliveryTimeDays": extract.delivery_time_days,
             "deliveryCharges": extract.delivery_charges,
             "totalEstimatedPrice": extract.total_estimated_price,
             "taxInfo": extract.tax_info,
             "warranty": extract.warranty,
             "returnPolicy": extract.return_policy,
+            "paymentTerms": extract.payment_terms,
             "deliveryEstimate": extract.delivery_estimate,
             "supplierDecision": extract.supplier_decision,
             "validityNote": extract.validity_note,
             "supplierNotes": extract.supplier_notes,
+            "supplierRemarks": extract.supplier_remarks,
             "informationSource": "phone_call_unconfirmed",
         }
 

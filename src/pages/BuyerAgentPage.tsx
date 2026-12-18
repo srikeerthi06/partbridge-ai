@@ -1,6 +1,6 @@
 
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowLeft,
@@ -18,7 +18,6 @@ import {
 import { DashboardLayout } from '../layouts/DashboardLayout';
 import { AgentChat, type ExternalAgentPrompt } from '../components/AgentChat';
 import type { NetworkWorkflowStage } from '../components/AgentNetwork3D';
-import { BuyerCallPanel } from '../components/BuyerCallPanel';
 
 const LazyAgentNetwork3D = lazy(() =>
   import('../components/AgentNetwork3D').then((m) => ({ default: m.AgentNetwork3D })),
@@ -175,13 +174,13 @@ const getErrorMessage = (error: unknown): string => {
 export const BuyerAgentPage: React.FC = () => {
   const [params] = useSearchParams();
   const location = useLocation();
+  const navigate = useNavigate();
   const initialQuery = params.get('q') || '';
   const initialPart = params.get('part') || '';
   const initialBrand = params.get('brand') || '';
   const initialDesc = params.get('desc') || '';
 
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const aiCallsSectionRef = useRef<HTMLDivElement>(null);
   const attemptRef = useRef<SubmissionAttempt | null>(null);
   const rfqAttemptRef = useRef<RfqAttempt | null>(null);
 
@@ -222,7 +221,6 @@ export const BuyerAgentPage: React.FC = () => {
   const [suggestionsApplied, setSuggestionsApplied] = useState(false);
   const [agentPrompt, setAgentPrompt] = useState<ExternalAgentPrompt | null>(null);
   const [rfqModalOpen, setRfqModalOpen] = useState(false);
-  const [callModalOpen, setCallModalOpen] = useState(false);
   const [callPrepSuppliers, setCallPrepSuppliers] = useState<PreparedCallSupplier[]>([]);
   const [callPrepLoading, setCallPrepLoading] = useState(false);
   const [callPrepMode, setCallPrepMode] = useState('mock_demo');
@@ -257,10 +255,10 @@ export const BuyerAgentPage: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    if (location.hash === '#ai-calls' && aiCallsSectionRef.current) {
-      aiCallsSectionRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (location.hash === '#ai-calls') {
+      navigate('/buyer/calls', { replace: true });
     }
-  }, [location.hash]);
+  }, [location.hash, navigate]);
 
   useEffect(() => {
     if (initialQuery) setModelNumber(initialQuery);
@@ -804,9 +802,21 @@ export const BuyerAgentPage: React.FC = () => {
   const handleOpenAuthorizeCalling = () => {
     const visibleIds = displayedCatalogueResults.map((item) => item.listingId);
     const chosen = selectListingIdsForCalling(visibleIds, callPrepSuppliers, selectedListings, 5);
-    if (chosen.length === 0) return;
-    setSelectedListings(chosen);
-    setCallModalOpen(true);
+    if (chosen.length > 0) {
+      setSelectedListings(chosen);
+    }
+    const qs = new URLSearchParams();
+    if (submitted?.enquiryId) qs.set('enquiryId', submitted.enquiryId);
+    if (activeContext.modelNumber) qs.set('model', activeContext.modelNumber);
+    if (activeContext.partNumber) qs.set('part', activeContext.partNumber);
+    if (activeContext.brand) qs.set('brand', activeContext.brand);
+    if (activeContext.quantity) qs.set('qty', String(activeContext.quantity));
+    if (activeContext.description) {
+      qs.set('desc', activeContext.description.slice(0, 300));
+      qs.set('specs', activeContext.description.slice(0, 300));
+    }
+    if (chosen.length > 0) qs.set('listingIds', chosen.join(','));
+    navigate(`/buyer/calls${qs.toString() ? `?${qs.toString()}` : ''}`);
   };
 
   const mapPins = useMemo<MapSupplierPin[]>(
@@ -1618,18 +1628,22 @@ export const BuyerAgentPage: React.FC = () => {
               {callPrepSuppliers.length > 0 && (
                 <div className="flex flex-wrap gap-2 pt-1">
                   {callPrepSuppliers.map((supplier) => (
-                    <span
+                    <div
                       key={supplier.listingId}
-                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] ${
+                      className={`inline-flex flex-col rounded-lg border px-2.5 py-1 text-[11px] ${
                         supplier.aiCallEligible
                           ? 'border-emerald-400/30 bg-emerald-500/10 text-emerald-200'
-                          : 'border-white/10 bg-[#070B16] text-slate-300'
+                          : 'border-amber-400/25 bg-[#070B16] text-amber-100'
                       }`}
                     >
-                      <span>{supplier.supplierCompanyName}</span>
-                      <span className="opacity-75">·</span>
-                      <span>{supplier.aiCallEligible ? 'Call Eligible' : 'Opt-in / Contact Pending'}</span>
-                    </span>
+                      <span>
+                        {supplier.supplierCompanyName} ·{' '}
+                        {supplier.aiCallEligible ? 'Opted In (Call Eligible)' : 'Not Opted In (Practice Simulation Available)'}
+                      </span>
+                      {!supplier.aiCallEligible && supplier.ineligibleReason && (
+                        <span className="text-[10px] text-slate-300">{supplier.ineligibleReason}</span>
+                      )}
+                    </div>
                   ))}
                 </div>
               )}
@@ -1798,22 +1812,6 @@ export const BuyerAgentPage: React.FC = () => {
           </div>
         </div>}
       </GlassCard>
-
-      <div id="ai-calls" ref={aiCallsSectionRef}>
-        <BuyerCallPanel
-          modalOpen={callModalOpen}
-          onCloseModal={() => setCallModalOpen(false)}
-          selectedListingIds={selectedListings}
-          machineModel={activeContext.modelNumber}
-          partNumber={activeContext.partNumber}
-          brand={activeContext.brand}
-          quantity={activeContext.quantity}
-          onRequestFormalQuote={(listingId) => {
-            setSelectedListings([listingId]);
-            openRfqReviewModal();
-          }}
-        />
-      </div>
 
       <GlassCard className="mt-6 p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">

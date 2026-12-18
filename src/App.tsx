@@ -1,3 +1,4 @@
+import { ReferenceFactoryFrame } from "./components/three/ReferenceFactoryFrame";
 import React, { ReactNode, useEffect } from 'react';
 import {
   BrowserRouter,
@@ -18,6 +19,7 @@ import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { BuyerDashboard } from './pages/BuyerDashboard';
 import { BuyerAgentPage } from './pages/BuyerAgentPage';
+import { BuyerVoiceCallingPage } from './pages/BuyerVoiceCallingPage';
 import { SupplierDashboard } from './pages/SupplierDashboard';
 import { SupplierAgentPage } from './pages/SupplierAgentPage';
 import { InventoryPage } from './pages/InventoryPage';
@@ -94,8 +96,15 @@ function ProtectedRoute({
 }
 
 function AssistantWidgetController(): null {
+  const { firebaseUser, profile } = useAuth();
   const location = useLocation();
-  const hideFloatingAssistant = location.pathname === '/buyer';
+  const showFloatingAssistant = Boolean(
+    firebaseUser &&
+    profile?.role === 'buyer' &&
+    profile?.status === 'active' &&
+    location.pathname === '/buyer/calls',
+  );
+  const hideFloatingAssistant = !showFloatingAssistant;
 
   useEffect(() => {
     document.body.dataset.route = location.pathname;
@@ -141,6 +150,7 @@ export function App() {
             <Route path="/" element={<LandingPage />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
+            <Route path="/factory-3d" element={<ReferenceFactoryFrame />} />
 
             {/* Buyer Routes */}
             <Route
@@ -149,6 +159,7 @@ export function App() {
             >
               <Route index element={<BuyerDashboard />} />
               <Route path="agent" element={<BuyerAgentPage />} />
+              <Route path="calls" element={<BuyerVoiceCallingPage />} />
               <Route
                 path="enquiries"
                 element={<EnquiriesPage role="buyer" view="enquiries" />}
@@ -238,4 +249,5 @@ export function App() {
   );
 }
 
+export const LegacyApp = App;
 export default App;

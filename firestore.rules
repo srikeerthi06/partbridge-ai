@@ -2,10 +2,38 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function isActiveUser() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && userDoc().data.status == 'active';
+    }
+
     match /users/{userId} {
-      allow get: if request.auth != null
-                 && request.auth.uid == userId;
+      allow get: if request.auth != null && request.auth.uid == userId;
       allow list, create, update, delete: if false;
+    }
+
+    match /quoteApprovals/{docId} {
+      allow read, write: if false;
+    }
+
+    match /rfqs/{rfqId} {
+      allow read: if isActiveUser() && (
+        resource.data.buyerUid == request.auth.uid ||
+        userDoc().data.role == 'supplier'
+      );
+      allow create: if isActiveUser()
+        && userDoc().data.role == 'buyer'
+        && request.resource.data.buyerUid == request.auth.uid;
+      allow update: if isActiveUser()
+        && userDoc().data.role == 'buyer'
+        && resource.data.buyerUid == request.auth.uid
+        && request.resource.data.buyerUid == resource.data.buyerUid;
+      allow delete: if false;
     }
 
     match /{document=**} {

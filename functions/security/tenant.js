@@ -11,6 +11,7 @@ const ALLOWED_COLLECTIONS = [
   "audit_logs",
   "calls",
   "call_batches",
+  "voice_quotations",
 ];
 
 /**

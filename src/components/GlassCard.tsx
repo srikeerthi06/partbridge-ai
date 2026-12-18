@@ -50,7 +50,7 @@ export const GlassCard: React.FC<GlassCardProps> = ({
       animate={tilt ? { rotateX: transform.rotateX, rotateY: transform.rotateY } : undefined}
       transition={{ type: 'spring', stiffness: 260, damping: 24 }}
       style={tilt ? { transformPerspective: 900 } : undefined}
-      className={`rounded-xl bg-[#111827] border transition-colors duration-200 shadow-sm ${glowBorders[glowColor]} ${
+      className={`glass-card rounded-xl bg-[#111827] border transition-colors duration-200 shadow-sm ${glowBorders[glowColor]} ${
         onClick ? 'cursor-pointer' : ''
       } ${className}`}
     >

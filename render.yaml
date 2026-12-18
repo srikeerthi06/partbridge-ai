@@ -1,0 +1,36 @@
+services:
+  - type: web
+    name: partbridge-ai-api
+    runtime: python
+    plan: free
+    rootDir: agents
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn partbridge_agents.api:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.10
+      - key: FIREBASE_PROJECT_ID
+        value: partbridge-ai
+      - key: FIREBASE_STORAGE_BUCKET
+        value: partbridge-ai.firebasestorage.app
+      - key: PARTBRIDGE_MARKETPLACE_BACKEND
+        value: python
+      - key: PARTBRIDGE_LLM_PROVIDER
+        value: gemini
+      - key: PARTBRIDGE_MODEL
+        value: gemini-2.5-flash
+      - key: GOOGLE_GENAI_USE_VERTEXAI
+        value: "0"
+      - key: TELEPHONY_PROVIDER
+        value: mock_demo
+      - key: AGENT_ALLOWED_ORIGINS
+        sync: false
+      - key: GOOGLE_API_KEY
+        sync: false
+      - key: FIREBASE_SERVICE_ACCOUNT_JSON
+        sync: false
+      - key: PARTBRIDGE_TELEPHONY_INTERNAL_KEY
+        generateValue: true
+      - key: PARTBRIDGE_TELEPHONY_STREAM_SECRET
+        generateValue: true

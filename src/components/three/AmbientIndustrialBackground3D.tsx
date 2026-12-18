@@ -33,6 +33,7 @@ export const AmbientIndustrialBackground3D: React.FC<AmbientIndustrialBackground
   );
 
   useEffect(() => {
+    if (typeof document !== 'undefined' && document.body.dataset.pbRef3d === '1') return;
     const container = containerRef.current;
     if (!container) return;
 

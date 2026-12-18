@@ -1,3 +1,18 @@
+
+async function recoverInvalidRefreshToken(err: unknown): Promise<boolean> {
+  const code = (err as { code?: string } | null)?.code ?? "";
+  const msg = String(err ?? "");
+  if (code === "auth/invalid-refresh-token" || msg.includes("invalid-refresh-token")) {
+    try {
+      const { signOut } = await import("firebase/auth");
+      const { auth } = await import("../firebase/firebase");
+      await signOut(auth);
+    } catch {}
+    return true;
+  }
+  return false;
+}
+
 ﻿import React, {
   createContext,
   useContext,
@@ -231,6 +246,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
           setError(null);
         }
       } catch (err) {
+        await recoverInvalidRefreshToken(err);
         console.error('Profile loading failed:', err);
 
         if (
@@ -359,4 +375,37 @@ export function useAuth() {
   }
 
   return context;
+}
+
+
+/* PB_CLEAR_STALE_EMULATOR_TOKEN */
+if (typeof window !== "undefined" && window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost") {
+  window.addEventListener("unhandledrejection", (ev) => {
+    const reason = ev?.reason as { code?: string; message?: string } | null;
+    if (reason?.code === "auth/invalid-refresh-token" || String(reason?.message || "").includes("invalid-refresh-token")) {
+      try {
+        Object.keys(window.localStorage)
+          .filter((k) => k.startsWith("firebase:authUser:"))
+          .forEach((k) => window.localStorage.removeItem(k));
+      } catch {}
+    }
+  });
+}
+
+
+/* PB_IDB_AUTH_TOKEN_SWEEPER */
+function pbPurgeEmulatorAuthStorage() {
+  if (typeof window === "undefined") return;
+  const host = window.location.hostname;
+  if (host !== "127.0.0.1" && host !== "localhost") return;
+  try {
+    Object.keys(window.localStorage)
+      .filter((k) => k.startsWith("firebase:authUser:") || k.startsWith("firebase:host:"))
+      .forEach((k) => window.localStorage.removeItem(k));
+  } catch {}
+  try {
+    if (typeof indexedDB !== "undefined" && typeof indexedDB.deleteDatabase === "function") {
+      indexedDB.deleteDatabase("firebaseLocalStorageDb");
+    }
+  } catch {}
 }

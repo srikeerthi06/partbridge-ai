@@ -97,6 +97,19 @@ class FakeAPIError(Exception):
 @pytest.fixture
 def api_env(monkeypatch):
     """Import the real API module with only external service SDKs replaced."""
+    monkeypatch.setenv("PARTBRIDGE_SKIP_DOTENV", "1")
+    for env_var in (
+        "OMNIDIMENSION_API_KEY",
+        "OMNIDIM_API_KEY",
+        "OMNIDIMENSION_AGENT_ID",
+        "OMNIDIM_AGENT_ID",
+        "OMNIDIMENSION_WEBHOOK_SECRET",
+        "OMNIDIM_WEBHOOK_SECRET",
+        "TEST_CALL_ALLOWLIST_NUMBER",
+        "TEST_CALL_ALLOWLIST_NUMBERS",
+        "ALLOW_OPTED_IN_SUPPLIER_CALLS",
+    ):
+        monkeypatch.delenv(env_var, raising=False)
     monkeypatch.setenv("FIREBASE_AUTH_EMULATOR_HOST", "")
     monkeypatch.setenv("FIREBASE_FUNCTIONS_EMULATOR", "")
     monkeypatch.setenv("FIREBASE_STORAGE_EMULATOR_HOST", "")
@@ -838,4 +851,126 @@ def test_cors_preflight_and_headers_for_dev_ports_5173_and_5174(api_env, monkeyp
             },
         )
         assert disallowed.headers.get("access-control-allow-origin") is None
+
+
+def test_omnidimension_buyer_session_and_voice_turn_inject_context_and_reject_suppliers(api_env, monkeypatch):
+    api_env.profiles["buyer-voice"] = {
+        **_profile(uid="buyer-voice", role="buyer"),
+        "name": "Sneha Joshi",
+        "companyName": "Joshi Automation LLP",
+        "phone": "+919820012345",
+        "location": "Nagpur MIDC",
+    }
+    api_env.profiles["supplier-denied"] = {
+        **_profile(uid="supplier-denied", role="supplier"),
+        "name": "Supplier User",
+        "companyName": "Sup Co",
+    }
+
+    # Supplier must be denied buyer calling endpoints
+    denied_sess = api_env.client.post(
+        "/v1/omnidimension/session",
+        headers={"Authorization": "Bearer supplier-denied"},
+        json={"language": "en-IN", "product_context": {"product_name": "Bearing"}},
+    )
+    assert denied_sess.status_code == 403
+
+    denied_turn = api_env.client.post(
+        "/v1/omnidimension/voice-turn",
+        headers={"Authorization": "Bearer supplier-denied"},
+        json={"message": "hello", "language": "en-IN"},
+    )
+    assert denied_turn.status_code == 403
+
+    # Buyer receives dynamic buyer/company/product variables and placeholder-free greeting
+    monkeypatch.setenv("LLM_PROVIDER", "deterministic")
+    sess = api_env.client.post(
+        "/v1/omnidimension/session",
+        headers={"Authorization": "Bearer buyer-voice"},
+        json={
+            "language": "en-IN",
+            "session_id": "sess-xyz",
+            "matched_supplier_count": 2,
+            "supplier_summary": "Alpha Bearings, Beta Spares",
+            "product_context": {
+                "product_id": "p-6205",
+                "enquiry_id": "enq-1",
+                "product_name": "Deep Groove Bearing",
+                "part_number": "SKF-6205",
+                "brand": "SKF",
+                "quantity": 15,
+            },
+        },
+    )
+    assert sess.status_code == 200
+    sbody = sess.json()
+    assert sbody["customVariablesApplied"]["buyer_name"] == "Sneha Joshi"
+    assert sbody["customVariablesApplied"]["company_name"] == "Joshi Automation LLP"
+    assert sbody["customVariablesApplied"]["product_name"] == "Deep Groove Bearing"
+    assert sbody["customVariablesApplied"]["requested_quantity"] == 15
+    assert "Sneha Joshi" in sbody["greeting"]
+    assert "Joshi Automation LLP" in sbody["greeting"]
+    assert "Buyer Name" not in sbody["greeting"]
+    assert "Company Name" not in sbody["greeting"]
+
+    turn = api_env.client.post(
+        "/v1/omnidimension/voice-turn",
+        headers={"Authorization": "Bearer buyer-voice"},
+        json={
+            "message": "Hello, check my selected part details",
+            "language": "en-IN",
+            "supplier_summary": "Alpha Bearings, Beta Spares",
+            "product_context": {
+                "product_name": "Deep Groove Bearing",
+                "part_number": "SKF-6205",
+                "brand": "SKF",
+                "quantity": 15,
+            },
+        },
+    )
+    assert turn.status_code == 200
+    tbody = turn.json()
+    assert "Sneha Joshi" in tbody["reply"]
+    assert "SKF" in tbody["reply"]
+    assert "Buyer Name" not in tbody["reply"]
+    assert "Company Name" not in tbody["reply"]
+    assert sbody["customVariablesApplied"]["buyer_company"] == "Joshi Automation LLP"
+    assert sbody["customVariablesApplied"]["product_quantity"] == 15
+    assert "opening_line" in sbody["customVariablesApplied"]
+
+
+def test_supplier_agent_incoming_calls_tool_is_tenant_isolated(monkeypatch):
+    from partbridge_agents import agent as agent_mod
+    from partbridge_agents import tools as tools_mod
+
+    called = []
+
+    def _fake_call(name, payload):
+        called.append((name, payload))
+        if name == "listSupplierCalls":
+            return {
+                "success": True,
+                "calls": [
+                    {
+                        "callId": "1" * 32,
+                        "buyerCompanyName": "Apex Precision Works",
+                        "productName": "Bearing",
+                        "partNumber": "SKF-6205",
+                        "quantity": 4,
+                        "status": "completed",
+                    }
+                ],
+            }
+        return {"success": False, "error": "forbidden"}
+
+    monkeypatch.setattr(tools_mod, "_call", _fake_call)
+    res = tools_mod.list_incoming_supplier_calls(limit=15)
+    assert res["success"] is True
+    assert res["informationSource"] == "supplier_incoming_calls"
+    assert len(res["calls"]) == 1
+    # Ensure tool delegates strictly to authenticated backend listSupplierCalls with no target tenant ID argument
+    assert called == [("listSupplierCalls", {"limit": 15})]
+    assert tools_mod.list_incoming_supplier_calls in agent_mod.supplier_agent.tools
+    assert tools_mod.list_incoming_supplier_calls not in agent_mod.buyer_agent.tools
+
 

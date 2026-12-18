@@ -15,10 +15,51 @@ def set_request_token(token: str):
 def reset_request_token(handle) -> None:
     _id_token.reset(handle)
 
+def _verify_context_token(token: str) -> dict[str, Any]:
+    """Decode the caller's Firebase ID token strictly on the server."""
+    from firebase_admin import auth as firebase_auth
+    check_revoked = not bool(os.getenv("FIREBASE_AUTH_EMULATOR_HOST"))
+    return firebase_auth.verify_id_token(token, check_revoked=check_revoked)
+
+
+def _call_python_backend(name: str, payload: dict[str, Any], token: str, *, internal_authorized: bool = False) -> dict[str, Any]:
+    from .marketplace import MarketplaceError, execute_rpc
+
+    try:
+        decoded = _verify_context_token(token)
+        uid = decoded.get("uid") or decoded.get("sub")
+        if not uid:
+            return {"success": False, "error": "Authenticated user session is invalid or expired."}
+        return execute_rpc(
+            name,
+            payload,
+            caller_uid=str(uid),
+            caller_email=decoded.get("email"),
+            email_verified=decoded.get("email_verified") is True,
+            internal_authorized=internal_authorized,
+        )
+    except MarketplaceError as exc:
+        code_messages = {
+            "invalid-argument": "Invalid search or request parameters.",
+            "unauthenticated": "Authenticated user session is invalid or expired.",
+            "permission-denied": "This marketplace action is not permitted for your account.",
+            "not-found": "The requested marketplace record was not found.",
+            "resource-exhausted": "Too many marketplace requests. Please wait a moment.",
+        }
+        return {"success": False, "error": code_messages.get(exc.code, exc.message)}
+    except Exception:
+        return {"success": False, "error": "Marketplace service is temporarily unavailable."}
+
+
 def _call(name: str, payload: dict[str, Any]) -> dict[str, Any]:
     token = _id_token.get()
     if not token:
         return {"success": False, "error": "Authenticated user context is missing."}
+    from .marketplace import should_use_python_marketplace_backend
+
+    if should_use_python_marketplace_backend():
+        return _call_python_backend(name, payload, token)
+
     project = os.getenv("FIREBASE_PROJECT_ID", "partbridge-ai")
     emulator = os.getenv("FIREBASE_FUNCTIONS_EMULATOR", "").strip()
     if emulator:
@@ -61,6 +102,21 @@ def _clean_text_arg(value: Any) -> str:
         return " ".join(str(x).strip() for x in value if x is not None).strip()
     return str(value or "").strip()
 
+
+def _enrich_inventory_defaults(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Make absent optional commercial terms explicit so LLMs never infer e.g. grade as warranty."""
+    enriched: list[dict[str, Any]] = []
+    for item in records:
+        if not isinstance(item, dict):
+            continue
+        copy = dict(item)
+        if not copy.get("warranty"):
+            copy["warranty"] = "unknown"
+        if copy.get("moq") is None:
+            copy["moq"] = "unknown"
+        enriched.append(copy)
+    return enriched
+
 def search_catalogue(part_number: str = "", machine_model: str = "", brand: str = "", keywords: str = "") -> dict:
     """Search the public spare-parts catalogue. Available only to authenticated buyers.
 
@@ -100,7 +156,11 @@ def search_own_inventory(part_number: str = "", machine_model: str = "", keyword
     payload = {k: v for k, v in raw.items() if v}
     if not payload:
         return list_own_inventory()
-    return _call("searchMyInventory", payload)
+    result = _call("searchMyInventory", payload)
+    if result.get("success") and isinstance(result.get("records"), list):
+        result = dict(result)
+        result["records"] = _enrich_inventory_defaults(result["records"])
+    return result
 
 
 def list_own_inventory(low_stock_only: bool = False, limit: int = 50) -> dict:
@@ -122,7 +182,7 @@ def list_own_inventory(low_stock_only: bool = False, limit: int = 50) -> dict:
         "success": True,
         "informationSource": "supplier_private_inventory",
         "lowStockOnly": low_stock_only,
-        "records": active,
+        "records": _enrich_inventory_defaults(active),
     }
 
 def prepare_quotation_draft(quote_id: str) -> dict:
@@ -229,3 +289,20 @@ def respond_to_supplier_quotation(quote_id: str, decision: str, notes: str = "",
 def list_my_quotations_and_orders(kind: str) -> dict:
     """List only the signed-in tenant's own quotations or orders."""
     return _call("listTenantRecords", {"kind": kind, "limit": 20})
+
+
+def list_incoming_supplier_calls(limit: int = 20) -> dict:
+    """List only the authenticated supplier's own incoming AI call enquiries (tenant-isolated on backend).
+
+    Args:
+        limit: Maximum call records to fetch (1 to 50).
+    """
+    safe_limit = max(1, min(int(limit), 50))
+    res = _call("listSupplierCalls", {"limit": safe_limit})
+    if not res.get("success"):
+        return res
+    return {
+        "success": True,
+        "informationSource": "supplier_incoming_calls",
+        "calls": res.get("calls") or [],
+    }

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import abc
+import base64
 import json
 import os
 import re
@@ -145,6 +146,17 @@ def _ollama_tool_schemas(role: str) -> tuple[list[dict[str, Any]], dict[str, Cal
                     },
                 },
             },
+            {
+                "type": "function",
+                "function": {
+                    "name": "list_incoming_supplier_calls",
+                    "description": "List incoming AI buyer call enquiries assigned solely to your supplier account.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {"limit": {"type": "integer"}},
+                    },
+                },
+            },
         ]
         fns = {
             k: fn
@@ -153,6 +165,7 @@ def _ollama_tool_schemas(role: str) -> tuple[list[dict[str, Any]], dict[str, Cal
                 "search_own_inventory",
                 "list_my_quotations_and_orders",
                 "prepare_quotation_draft",
+                "list_incoming_supplier_calls",
             )
             if (fn := _opt(k)) is not None
         }
@@ -177,6 +190,28 @@ class LocalLLMProvider(abc.ABC):
         """Explicitly unload the local model from VRAM/RAM."""
 
     @abc.abstractmethod
+    def analyze_image_bytes(self, *, image_bytes: bytes, prompt: str) -> str:
+        """Analyze part photo bytes locally using multimodal Ollama (e.g. gemma3:4b)."""
+        active_model, _ = self._resolve_active_model()
+        b64 = base64.b64encode(image_bytes).decode("ascii")
+        payload = {
+            "model": active_model,
+            "messages": [{"role": "user", "content": prompt, "images": [b64]}],
+            "stream": False,
+            "options": {"num_ctx": 4096, "temperature": 0.1, "num_predict": 420},
+        }
+        try:
+            resp = requests.post(f"{self.base_url}/api/chat", json=payload, timeout=self.timeout_sec)
+        except requests.RequestException as exc:
+            raise LocalLLMUnavailableError(f"Local Ollama vision connection failed: {type(exc).__name__}") from exc
+        if resp.status_code >= 400:
+            raise LocalLLMUnavailableError(f"Ollama vision error ({resp.status_code}).")
+        try:
+            data = resp.json()
+        except ValueError as exc:
+            raise LocalLLMUnavailableError("Ollama returned invalid JSON response.") from exc
+        return str((data.get("message") or {}).get("content") or "").strip()
+
     def generate_agent_reply(
         self,
         *,
@@ -358,6 +393,28 @@ class OllamaLocalLLMProvider(LocalLLMProvider):
         raise LocalLLMUnavailableError(
             f"Local Ollama model '{self.model}' is not running or not installed. Never falls back to paid cloud APIs."
         )
+
+    def analyze_image_bytes(self, *, image_bytes: bytes, prompt: str) -> str:
+        """Analyze part photo bytes locally using multimodal Ollama (e.g. gemma3:4b)."""
+        active_model, _ = self._resolve_active_model()
+        b64 = base64.b64encode(image_bytes).decode("ascii")
+        payload = {
+            "model": active_model,
+            "messages": [{"role": "user", "content": prompt, "images": [b64]}],
+            "stream": False,
+            "options": {"num_ctx": 4096, "temperature": 0.1, "num_predict": 420},
+        }
+        try:
+            resp = requests.post(f"{self.base_url}/api/chat", json=payload, timeout=self.timeout_sec)
+        except requests.RequestException as exc:
+            raise LocalLLMUnavailableError(f"Local Ollama vision connection failed: {type(exc).__name__}") from exc
+        if resp.status_code >= 400:
+            raise LocalLLMUnavailableError(f"Ollama vision error ({resp.status_code}).")
+        try:
+            data = resp.json()
+        except ValueError as exc:
+            raise LocalLLMUnavailableError("Ollama returned invalid JSON response.") from exc
+        return str((data.get("message") or {}).get("content") or "").strip()
 
     def generate_agent_reply(
         self,
@@ -560,7 +617,12 @@ class OllamaLocalLLMProvider(LocalLLMProvider):
                     {
                         "role": "tool",
                         "tool_name": fn_name,
-                        "content": json.dumps(tool_result, ensure_ascii=False) + f"\n[{final_hint} {post_tool_lang}]",
+                        "content": (
+                            json.dumps(tool_result, ensure_ascii=False)
+                            + "\n[GROUNDING: Never infer warranty from 'grade' ('oem'/'genuine' is part grade only); "
+                            + "if warranty/MOQ/price is 'unknown' or absent in JSON, report 'unknown'. "
+                            + f"{final_hint} {post_tool_lang}]"
+                        ),
                     }
                     if use_native_tools
                     else {
@@ -570,6 +632,8 @@ class OllamaLocalLLMProvider(LocalLLMProvider):
                             "STRICT GROUNDING: Use ONLY facts and numbers present in that JSON. "
                             "If unitPrice is absent from catalogue matches, NEVER invent or estimate an INR price—instruct the buyer to request a quotation. "
                             "If records/matches is empty, state no matching records were found and do NOT invent stock/price numbers. "
+                            "'grade' (such as 'oem', 'genuine', or 'aftermarket') is part grade ONLY, NEVER a warranty; unless a 'warranty' field exists and is not 'unknown', state warranty is 'unknown'. "
+                            "If any specific field (such as warranty, MOQ, tax, delivery terms, or price) is absent or 'unknown' in JSON, state 'unknown' (not specified) and never guess. "
                             "Preserve machine models, brands, and part numbers verbatim.\n"
                             f"{final_hint}\n"
                             f"LANGUAGE INSTRUCTION: {post_tool_lang}"

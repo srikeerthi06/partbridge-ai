@@ -49,6 +49,24 @@ before(async () => {
       status: "active",
     });
 
+    await setDoc(doc(db, "users/supplier-A"), {
+      uid: "supplier-A",
+      role: "supplier",
+      status: "active",
+    });
+
+    await setDoc(doc(db, "users/supplier-suspended"), {
+      uid: "supplier-suspended",
+      role: "supplier",
+      status: "suspended",
+    });
+
+    await setDoc(doc(db, "rfqs/rfq-buyer-B"), {
+      buyerUid: "buyer-B",
+      partName: "SKF 6205",
+      status: "open",
+    });
+
     await setDoc(
         doc(db, "tenants/buyer-A/inventory/item-1"),
         { name: "Private test item" },
@@ -150,4 +168,27 @@ test("Supplier cannot directly write inventory", async () => {
           { name: "Unauthorized item" },
       ),
   );
+});
+
+test("RFQ tenant isolation: Buyer A cannot read/write Buyer B RFQ, supplier read-only if active, suspended denied", async () => {
+  const buyerADb = testEnv.authenticatedContext("buyer-A").firestore();
+  const buyerBDb = testEnv.authenticatedContext("buyer-B").firestore();
+  const supADb = testEnv.authenticatedContext("supplier-A").firestore();
+  const supSuspDb = testEnv.authenticatedContext("supplier-suspended").firestore();
+
+  await assertSucceeds(setDoc(doc(buyerADb, "rfqs/rfq-buyer-A"), {
+    buyerUid: "buyer-A",
+    partName: "6205-2RS",
+    status: "open",
+  }));
+  await assertSucceeds(getDoc(doc(buyerADb, "rfqs/rfq-buyer-A")));
+  await assertSucceeds(getDoc(doc(supADb, "rfqs/rfq-buyer-B")));
+
+  // Cross-tenant & role escalation denials
+  await assertFails(getDoc(doc(buyerADb, "rfqs/rfq-buyer-B")));
+  await assertFails(updateDoc(doc(buyerADb, "rfqs/rfq-buyer-B"), { status: "closed" }));
+  await assertFails(updateDoc(doc(buyerBDb, "rfqs/rfq-buyer-B"), { buyerUid: "buyer-A" }));
+  await assertFails(setDoc(doc(supADb, "rfqs/rfq-sup-forge"), { buyerUid: "supplier-A", status: "open" }));
+  await assertFails(getDoc(doc(supSuspDb, "rfqs/rfq-buyer-B")));
+  await assertFails(setDoc(doc(buyerADb, "quoteApprovals/buyer-A_q1"), { approved: true }));
 });

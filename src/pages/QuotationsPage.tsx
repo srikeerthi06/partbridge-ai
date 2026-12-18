@@ -21,6 +21,7 @@ import {
   BuyerOrderDiscoverySection,
   type ProcurementOrderRecord,
 } from '../components/BuyerOrderDiscoverySection';
+import { VoiceQuotationsSection } from '../components/VoiceQuotationsSection';
 import { useAuth } from '../context/AuthContext';
 import { useBuyerLocation } from '../context/BuyerLocationContext';
 import { useLanguage } from '../context/LanguageContext';
@@ -40,6 +41,7 @@ import {
   cancelBuyerOrderRequest,
   contactOrderSuppliers,
   createBuyerOrderRequest,
+  listBuyerVoiceQuotations,
   listSupplierInventory,
   listTenantRecords,
   placeOrder,
@@ -49,6 +51,7 @@ import {
   respondToSupplierOrderRequest,
   retryOrderSupplierCall,
   submitQuotationForSupplierOrder,
+  type BuyerVoiceQuotationRecord,
   type CallExtractResult,
   type CallMode,
   type OrderDiscoverySupplier,
@@ -213,6 +216,7 @@ export const QuotationsPage: React.FC<QuotationsPageProps> = ({ role, defaultTab
   const [orderStatusFilter, setOrderStatusFilter] = useState<string>('all');
   const [sortBy, setSortBy] = useState<SortKey>('lowest_price');
   const [records, setRecords] = useState<TenantRecord[]>([]);
+  const [voiceQuotations, setVoiceQuotations] = useState<BuyerVoiceQuotationRecord[]>([]);
   const [supplierInv, setSupplierInv] = useState<SupplierInvItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -311,8 +315,14 @@ export const QuotationsPage: React.FC<QuotationsPageProps> = ({ role, defaultTab
             })),
         );
       } else {
-        const result = await listTenantRecords({ kind: activeView, limit: 50 });
+        const [result, voiceRes] = await Promise.all([
+          listTenantRecords({ kind: activeView, limit: 50 }),
+          activeView === 'quotations' ? listBuyerVoiceQuotations({ limit: 50 }) : Promise.resolve({ records: [] }),
+        ]);
         setRecords(result.records);
+        if (activeView === 'quotations') {
+          setVoiceQuotations(voiceRes.records);
+        }
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load commercial records.');
@@ -1188,6 +1198,13 @@ export const QuotationsPage: React.FC<QuotationsPageProps> = ({ role, defaultTab
         <AgentChat
           title={role === 'buyer' ? 'Buyer AI Quotation Comparison Assistant' : 'Supplier AI Quotation Draft Assistant'}
           externalPrompt={agentPrompt}
+        />
+      )}
+
+      {role === 'buyer' && activeView === 'quotations' && !loading && (
+        <VoiceQuotationsSection
+          records={voiceQuotations}
+          defaultOpenSummary={searchParams.get('summary') === '1'}
         />
       )}
 

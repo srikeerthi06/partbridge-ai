@@ -570,3 +570,184 @@ test("real_test allowlist validation, batch block, missing creds & mock safe",
         restore("EXOTEL_VOICEBOT_APP_ID", prevEnv.app);
       }
     });
+
+test("buyer calling context, supplier discovery & voice_quotations isolation",
+    async () => {
+      await seedUser("buyA", "buyer", {
+        name: "Asha Deshmukh",
+        companyName: "Deshmukh Precision Pvt Ltd",
+        location: "Hingna MIDC, Nagpur",
+      });
+      await seedUser("supA", "supplier", {
+        name: "Kiran Patil",
+        companyName: "Nagpur Bearing Depot",
+        phone: "+919820011111",
+        location: "MIDC Hingna, Nagpur",
+      });
+      const listA = await seedListing("supA", "A");
+
+      await call("updateSupplierCallConsent", "supA", {
+        optedIn: true,
+        preferredLanguage: "en-IN",
+        policyVersion: "2026-stage10-v1",
+        recordingConsent: false,
+      });
+
+      // Supplier role is denied access to buyer calling workspace and discovery
+      await assert.rejects(
+          call("getBuyerCallingWorkspaceContext", "supA", {}),
+          {code: "permission-denied"},
+      );
+      await assert.rejects(
+          call("discoverSuppliersForCalling", "supA", {partNumber: "6205-A"}),
+          {code: "permission-denied"},
+      );
+
+      const ws = await call("getBuyerCallingWorkspaceContext", "buyA", {});
+      assert.equal(ws.buyerContext.name, "Asha Deshmukh");
+      assert.equal(ws.buyerContext.companyName, "Deshmukh Precision Pvt Ltd");
+
+      const disc = await call("discoverSuppliersForCalling", "buyA", {
+        partNumber: "6205-A",
+      });
+      assert.equal(disc.suppliers.length, 1);
+      assert.equal(disc.suppliers[0].companyName, "Nagpur Bearing Depot");
+      assert.equal(disc.suppliers[0].contactPerson, "Kiran Patil");
+      assert.equal(disc.suppliers[0].phone, "+91 ••••••1111");
+
+      const batchRes = await call("authorizeBuyerCallBatch", "buyA", {
+        idempotencyKey: "voice-quot-sync-0123456789abcdef",
+        listingIds: [listA],
+        quantity: 6,
+        machineModel: "HAAS-VF2",
+        partNumber: "6205-A",
+        brand: "SKF",
+        enquiryId: "enq12345",
+        productId: "prod-6205a",
+        callPurpose: "Check price and availability",
+        language: "en-IN",
+        maxConcurrentCalls: 2,
+        buyerConfirmation: true,
+        recordingNoticeAcknowledged: true,
+      });
+
+      const callId = batchRes.calls[0].callId;
+      await call("recordInternalCallUpdate", null, {
+        callId,
+        providerName: "mock_demo",
+        eventId: "evt-voice-quot-1",
+        status: "completed",
+        durationSeconds: 34,
+        attempts: 1,
+        callSummary: "Supplier confirmed 12 units at INR 920",
+        extracted: {
+          availability: "in_stock",
+          availableQuantity: 12,
+          unitPrice: 920,
+          currency: "INR",
+          deliveryTimeDays: 3,
+          moq: 2,
+          deliveryCharges: 150,
+          warranty: "12 months",
+          paymentTerms: "Net 15",
+          supplierRemarks: "Ready in Nagpur warehouse",
+        },
+      }, INTERNAL_HEADERS);
+
+      const buyerVoiceQuotes = await call(
+          "listBuyerVoiceQuotations", "buyA", {});
+      assert.equal(buyerVoiceQuotes.records.length, 1);
+      assert.equal(buyerVoiceQuotes.records[0].unitPrice, 920);
+      assert.equal(buyerVoiceQuotes.records[0].moq, 2);
+      assert.equal(buyerVoiceQuotes.records[0].warranty, "12 months");
+      assert.equal(buyerVoiceQuotes.records[0].paymentTerms, "Net 15");
+      assert.equal(buyerVoiceQuotes.records[0].status, "responded");
+      assert.equal(buyerVoiceQuotes.records[0].enquiryId, "enq12345");
+
+      // Buyer B sees zero records from Buyer A (strict tenant isolation)
+      const buyerBQuotes = await call("listBuyerVoiceQuotations", "buyB", {});
+      assert.equal(buyerBQuotes.records.length, 0);
+    });
+
+test("simulated practice calls run safely without supplier opt-in while " +
+    "never fabricating consent or allowing real calls",
+async () => {
+  await seedUser("supNoOpt", "supplier", {
+    name: "Unopted Supplier",
+    companyName: "Unopted Co",
+    phone: "9876501234",
+  });
+  const listNoOpt = await seedListing("supNoOpt", "NOOPT");
+
+  const prep = await call("prepareBuyerCallBatch", "buyA", {
+    listingIds: [listNoOpt],
+  });
+  assert.equal(prep.suppliers[0].aiCallEligible, false);
+  assert.equal(prep.suppliers[0].issueCode, "missing_opt_in");
+  assert.ok(prep.suppliers[0].actionRequired.includes("Supplier Dashboard"));
+
+  // Real test call MUST reject practiceSimulationConfirmed
+  await assert.rejects(
+      call("authorizeBuyerCallBatch", "buyA", {
+        idempotencyKey: "sim-cannot-bypass-real-0123456789",
+        listingIds: [listNoOpt],
+        quantity: 2,
+        callPurpose: "Test bypass rejection",
+        callMode: "real_test",
+        maxConcurrentCalls: 1,
+        buyerConfirmation: true,
+        recordingNoticeAcknowledged: true,
+        testCallConfirmation: true,
+        practiceSimulationConfirmed: true,
+      }),
+      {code: "invalid-argument"},
+  );
+
+  // Mock demo with practiceSimulationConfirmed succeeds without consent
+  const simBatch = await call("authorizeBuyerCallBatch", "buyA", {
+    idempotencyKey: "sim-practice-no-consent-012345678",
+    listingIds: [listNoOpt],
+    quantity: 2,
+    machineModel: "29",
+    partNumber: "29",
+    callPurpose: "Practice simulation test",
+    callMode: "mock_demo",
+    maxConcurrentCalls: 1,
+    buyerConfirmation: true,
+    recordingNoticeAcknowledged: true,
+    practiceSimulationConfirmed: true,
+  });
+  assert.equal(simBatch.isDemoMode, true);
+  assert.equal(simBatch.calls[0].simulatedWithoutConsent, true);
+  assert.equal(
+      simBatch.calls[0].consentStatus,
+      "not_opted_in_simulation_only",
+  );
+
+  // Supplier profile aiCallConsent was NEVER fabricated
+  const supSnap = await db.collection("users").doc("supNoOpt").get();
+  assert.equal(supSnap.data().aiCallConsent, undefined);
+
+  const dispatch = await call(
+      "getAuthorizedCallDispatchTargets",
+      "buyA",
+      {batchId: simBatch.batchId},
+      INTERNAL_HEADERS,
+  );
+  assert.equal(dispatch.targets.length, 1);
+  assert.equal(dispatch.targets[0].simulatedWithoutConsent, true);
+
+  // Explicit opt-in normalizes 10-digit Indian phone & enables eligibility
+  const consentRes = await call("updateSupplierCallConsent", "supNoOpt", {
+    optedIn: true,
+    preferredLanguage: "en-IN",
+    policyVersion: "2026-stage10-v1",
+    recordingConsent: false,
+    phone: "9876501234",
+  });
+  assert.equal(consentRes.consent.optedIn, true);
+  const prepAfter = await call("prepareBuyerCallBatch", "buyA", {
+    listingIds: [listNoOpt],
+  });
+  assert.equal(prepAfter.suppliers[0].aiCallEligible, true);
+});
