@@ -1022,6 +1022,21 @@ def _demo_webhook_secret() -> str:
 
 def _build_telephony_provider() -> TelephonyProvider:
     kind = os.getenv("TELEPHONY_PROVIDER", "mock_demo").strip().lower()
+    readiness = inspect_live_provider_readiness()
+    if readiness.get("providerReady") and readiness.get("allowlistConfigured"):
+        logger.info(
+            "Telephony gateway initialized: mode=%s provider=%s live_ready=true allowlist_configured=true",
+            kind,
+            readiness.get("providerName"),
+        )
+    else:
+        logger.info(
+            "Telephony gateway initialized: mode=%s live_ready=%s allowlist_configured=%s missing=%s",
+            kind,
+            bool(readiness.get("providerReady")),
+            bool(readiness.get("allowlistConfigured")),
+            "; ".join(readiness.get("missingRequirements") or []) or "none",
+        )
     if kind == "omnidimension":
         return OmniDimensionProvider()
     if kind == "exotel":
@@ -1238,13 +1253,34 @@ async def run_authenticated_buyer_voice_turn(
         reset_request_token(handle)
 
 
+def _handle_call_gateway_firestore_error(exc: Exception, context: str) -> None:
+    from .marketplace import MarketplaceError
+    from .marketplace import core as mp_core
+
+    if isinstance(exc, MarketplaceError):
+        raise HTTPException(status_code=exc.http_status, detail=exc.message) from exc
+    if mp_core._is_permission_denied_error(exc):
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                f"Backend Firestore access denied during {context}. "
+                "Configure FIREBASE_SERVICE_ACCOUNT_JSON or GOOGLE_APPLICATION_CREDENTIALS "
+                "with Cloud Datastore User / Firebase Admin access, or set FIRESTORE_EMULATOR_HOST."
+            ),
+        ) from exc
+
+
 @app.get("/v1/calls/config")
 async def get_call_mode_config(authorization: str | None = Header(default=None)):
     """Return non-secret calling readiness (masked test allowlist & provider status)."""
     uid, token = _verify_request_token(authorization)
     handle = set_request_token(token)
     try:
-        _get_active_profile(uid)
+        try:
+            _get_active_profile(uid)
+        except Exception as exc:
+            _handle_call_gateway_firestore_error(exc, "get_call_mode_config")
+            raise
         return {
             "success": True,
             "defaultMode": "mock_demo",
@@ -1260,16 +1296,22 @@ async def start_call_batch(body: StartCallBatchRequest, authorization: str | Non
     uid, token = _verify_request_token(authorization)
     handle = set_request_token(token)
     try:
-        profile = _get_active_profile(uid)
-        if profile["role"] != "buyer":
-            raise HTTPException(status_code=403, detail="Only buyers can initiate supplier call batches.")
-        _consume_agent_rate_limit(uid)
+        try:
+            profile = _get_active_profile(uid)
+            if profile["role"] != "buyer":
+                raise HTTPException(status_code=403, detail="Only buyers can initiate supplier call batches.")
+            _consume_agent_rate_limit(uid)
 
-        dispatch = await asyncio.to_thread(
-            _call_manager._dispatch_fn,
-            "getAuthorizedCallDispatchTargets",
-            {"batchId": body.batch_id},
-        )
+            dispatch = await asyncio.to_thread(
+                _call_manager._dispatch_fn,
+                "getAuthorizedCallDispatchTargets",
+                {"batchId": body.batch_id},
+            )
+        except HTTPException:
+            raise
+        except Exception as exc:
+            _handle_call_gateway_firestore_error(exc, "start_call_batch")
+            raise
         if not isinstance(dispatch, dict) or not dispatch.get("success"):
             raise HTTPException(status_code=404, detail="Authorized call batch not found or unavailable.")
 
@@ -1306,18 +1348,24 @@ async def get_call_batch_status(batch_id: str, authorization: str | None = Heade
     uid, token = _verify_request_token(authorization)
     handle = set_request_token(token)
     try:
-        profile = _get_active_profile(uid)
-        if profile["role"] != "buyer":
-            raise HTTPException(status_code=403, detail="Only buyers can inspect call batches.")
         try:
-            return _call_manager.get_batch_snapshot(batch_id, uid)
-        except KeyError:
-            res = await asyncio.to_thread(_call, "listBuyerCallBatches", {"limit": 20})
-            batches = (res.get("batches") or []) if isinstance(res, dict) else []
-            found = next((b for b in batches if b.get("batchId") == batch_id), None)
-            if not found:
-                raise HTTPException(status_code=404, detail="Call batch not found.")
-            return {"success": True, **found}
+            profile = _get_active_profile(uid)
+            if profile["role"] != "buyer":
+                raise HTTPException(status_code=403, detail="Only buyers can inspect call batches.")
+            try:
+                return _call_manager.get_batch_snapshot(batch_id, uid)
+            except KeyError:
+                res = await asyncio.to_thread(_call, "listBuyerCallBatches", {"limit": 20})
+                batches = (res.get("batches") or []) if isinstance(res, dict) else []
+                found = next((b for b in batches if b.get("batchId") == batch_id), None)
+                if not found:
+                    raise HTTPException(status_code=404, detail="Call batch not found.")
+                return {"success": True, **found}
+        except HTTPException:
+            raise
+        except Exception as exc:
+            _handle_call_gateway_firestore_error(exc, "get_call_batch_status")
+            raise
     finally:
         reset_request_token(handle)
 
@@ -1328,10 +1376,16 @@ async def cancel_call_batch(batch_id: str, authorization: str | None = Header(de
     uid, token = _verify_request_token(authorization)
     handle = set_request_token(token)
     try:
-        profile = _get_active_profile(uid)
-        if profile["role"] != "buyer":
-            raise HTTPException(status_code=403, detail="Only buyers can cancel calls.")
-        await asyncio.to_thread(_call, "cancelPendingCalls", {"batchId": batch_id})
+        try:
+            profile = _get_active_profile(uid)
+            if profile["role"] != "buyer":
+                raise HTTPException(status_code=403, detail="Only buyers can cancel calls.")
+            await asyncio.to_thread(_call, "cancelPendingCalls", {"batchId": batch_id})
+        except HTTPException:
+            raise
+        except Exception as exc:
+            _handle_call_gateway_firestore_error(exc, "cancel_call_batch")
+            raise
         try:
             return await _call_manager.cancel_batch(batch_id, uid)
         except KeyError:

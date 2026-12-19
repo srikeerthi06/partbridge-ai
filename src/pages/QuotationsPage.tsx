@@ -833,26 +833,52 @@ export const QuotationsPage: React.FC<QuotationsPageProps> = ({ role, defaultTab
       newOrderAttemptRef.current = null;
       let callSummary = '';
       if (newOrderAutoCall) {
-        const eligibleIds = (res.discoverySuppliers || [])
+        const matchedSuppliers = res.discoverySuppliers || [];
+        const eligibleIds = matchedSuppliers
           .filter((s) => s.callConsentEligible === true)
           .map((s) => s.supplierMatchId)
           .slice(0, 5);
-        if (eligibleIds.length === 0) {
-          callSummary = ' No matched suppliers have opted into AI voice calls yet.';
+        const callLang: AppLanguage =
+          preferredLanguage === 'mr-IN' ||
+          preferredLanguage === 'te-IN' ||
+          preferredLanguage === 'en-IN' ||
+          preferredLanguage === 'hi-IN'
+            ? preferredLanguage
+            : 'en-IN';
+        if (matchedSuppliers.length === 0) {
+          const reason = 'No matched suppliers were found for this requirement, so no AI voice calls were placed.';
+          callSummary = ` ${reason}`;
+          setError(reason);
+        } else if (eligibleIds.length === 0) {
+          const reasons = matchedSuppliers
+            .map((s) => `${s.supplierCompanyName}: ${s.callIneligibleReason || 'not opted into AI voice calls'}`)
+            .join('; ');
+          const msg = `No matched suppliers are call-eligible (${reasons}).`;
+          callSummary = ` ${msg}`;
+          setError(msg);
+          console.warn('Order auto-call skipped — ineligible suppliers:', reasons);
         } else {
           try {
             const authRes = await authorizeOrderSupplierCalls({
               idempotencyKey: crypto.randomUUID(),
               orderId: res.orderId,
               supplierMatchIds: eligibleIds,
-              language: preferredLanguage,
+              language: callLang,
               maxConcurrentCalls: 2,
               buyerConfirmation: true,
               recordingNoticeAcknowledged: true,
               callMode: 'mock_demo',
             });
+            const modeLabel = authRes.isDemoMode
+              ? 'simulated (mock_demo — live telephony credentials/allowlist not active for batch)'
+              : authRes.mode;
             const currentUser = auth.currentUser;
-            if (currentUser && HAS_API_ENDPOINT) {
+            if (!HAS_API_ENDPOINT) {
+              const msg = `Call batch ${authRes.batchId.slice(0, 8)} authorized (${modeLabel}), but VITE_AGENT_API_URL is not configured so dispatch could not start.`;
+              callSummary = ` ${msg}`;
+              setError(msg);
+              console.error(msg);
+            } else if (currentUser) {
               const idToken = await currentUser.getIdToken();
               const startRes = await fetch(`${AGENT_API_URL}/v1/calls/start`, {
                 method: 'POST',
@@ -863,7 +889,7 @@ export const QuotationsPage: React.FC<QuotationsPageProps> = ({ role, defaultTab
                 body: JSON.stringify({ batch_id: authRes.batchId }),
               });
               if (startRes.ok) {
-                callSummary = ` AI voice outreach started (${authRes.calls.length} supplier call(s), mode: ${authRes.isDemoMode ? 'simulated' : authRes.mode}).`;
+                callSummary = ` AI voice outreach started (${authRes.calls.length} supplier call(s), mode: ${modeLabel}).`;
                 pollBatchUntilDone(authRes.batchId);
               } else {
                 const payload = await startRes.json().catch(() => null);
@@ -871,13 +897,21 @@ export const QuotationsPage: React.FC<QuotationsPageProps> = ({ role, defaultTab
                   ? (payload as { detail?: string; message?: string }).detail
                     || (payload as { message?: string }).message
                   : '';
-                callSummary = ` Call dispatch status: ${formatAgentApiError(detail || startRes.statusText, 'Could not start call dispatch.')}`;
+                const errMsg = `Call dispatch failed (HTTP ${startRes.status}): ${formatAgentApiError(detail || startRes.statusText, 'Could not start call dispatch.')}`;
+                callSummary = ` ${errMsg}`;
+                setError(errMsg);
+                console.error('POST /v1/calls/start failed:', startRes.status, payload);
               }
             } else {
-              callSummary = ` Call batch ${authRes.batchId.slice(0, 8)} authorized (mode: ${authRes.isDemoMode ? 'simulated' : authRes.mode}).`;
+              const msg = 'Sign in required before starting call dispatch.';
+              callSummary = ` ${msg}`;
+              setError(msg);
             }
           } catch (callErr) {
-            callSummary = ` Call trigger skipped: ${callErr instanceof Error ? callErr.message : 'Unable to authorize calls.'}`;
+            const errMsg = `Call authorization/dispatch failed: ${callErr instanceof Error ? callErr.message : 'Unable to authorize calls.'}`;
+            callSummary = ` ${errMsg}`;
+            setError(errMsg);
+            console.error('Order auto-call error:', callErr);
           }
         }
       }
@@ -946,15 +980,33 @@ export const QuotationsPage: React.FC<QuotationsPageProps> = ({ role, defaultTab
             headers: { Authorization: `Bearer ${tok}` },
           }),
         )
-        .then((r) => (r.ok ? r.json() : null))
+        .then(async (r) => {
+          if (!r.ok) {
+            const payload = await r.json().catch(() => null);
+            const detail = payload && typeof payload === 'object'
+              ? (payload as { detail?: string; message?: string }).detail || (payload as { message?: string }).message || r.statusText
+              : r.statusText;
+            console.error('pollBatchUntilDone HTTP error:', r.status, detail);
+            if (ticks >= 3) {
+              setError(`Call status check failed (HTTP ${r.status}): ${detail}`);
+              if (callPollTimerRef.current) clearInterval(callPollTimerRef.current);
+            }
+            return null;
+          }
+          return r.json();
+        })
         .then((snap: { calls?: { status: string }[] } | null) => {
           void refresh();
           if (snap?.calls && snap.calls.length > 0 && snap.calls.every((c) => terminal.has(c.status))) {
             if (callPollTimerRef.current) clearInterval(callPollTimerRef.current);
           }
         })
-        .catch(() => {
-          if (ticks > 8 && callPollTimerRef.current) clearInterval(callPollTimerRef.current);
+        .catch((pollErr) => {
+          console.error('pollBatchUntilDone network error:', pollErr);
+          if (ticks > 8) {
+            setError(pollErr instanceof Error ? `Call polling failed: ${pollErr.message}` : 'Call polling failed.');
+            if (callPollTimerRef.current) clearInterval(callPollTimerRef.current);
+          }
         });
     }, 1000);
   };
@@ -967,12 +1019,19 @@ export const QuotationsPage: React.FC<QuotationsPageProps> = ({ role, defaultTab
     testCallConfirmation?: boolean;
   }) => {
     setBusyId(params.orderId);
+    const callLang: AppLanguage =
+      params.language === 'mr-IN' ||
+      params.language === 'te-IN' ||
+      params.language === 'en-IN' ||
+      params.language === 'hi-IN'
+        ? params.language
+        : 'en-IN';
     try {
       const authRes = await authorizeOrderSupplierCalls({
         idempotencyKey: crypto.randomUUID(),
         orderId: params.orderId,
         supplierMatchIds: params.supplierMatchIds,
-        language: params.language,
+        language: callLang,
         maxConcurrentCalls: params.callMode === 'real_test' ? 1 : 2,
         buyerConfirmation: true,
         recordingNoticeAcknowledged: true,
@@ -996,17 +1055,23 @@ export const QuotationsPage: React.FC<QuotationsPageProps> = ({ role, defaultTab
             ? (payload as { detail?: string; message?: string }).detail
               || (payload as { message?: string }).message
             : '';
-          notify(formatAgentApiError(detail || startRes.statusText, 'Call dispatch could not start.'));
+          const msg = `Call dispatch failed (HTTP ${startRes.status}): ${formatAgentApiError(detail || startRes.statusText, 'Call dispatch could not start.')}`;
+          setError(msg);
+          notify(msg);
+          console.error('handleStartOrderCalls /v1/calls/start failed:', startRes.status, payload);
         } else {
-          notify(`Started AI voice outreach (${authRes.calls.length} supplier call(s)).`);
+          notify(`Started AI voice outreach (${authRes.calls.length} supplier call(s), mode: ${authRes.isDemoMode ? 'simulated mock_demo' : authRes.mode}).`);
           pollBatchUntilDone(authRes.batchId);
         }
       } else {
-        notify(`Authorized ${authRes.calls.length} supplier voice call job(s).`);
+        notify(`Authorized ${authRes.calls.length} supplier voice call job(s) (${authRes.isDemoMode ? 'simulated mock_demo' : authRes.mode}).`);
       }
       await refresh();
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Unable to start AI voice calls.');
+      const msg = err instanceof Error ? err.message : 'Unable to start AI voice calls.';
+      setError(msg);
+      notify(msg);
+      console.error('handleStartOrderCalls failed:', err);
     } finally {
       setBusyId('');
     }
@@ -1020,12 +1085,19 @@ export const QuotationsPage: React.FC<QuotationsPageProps> = ({ role, defaultTab
     testCallConfirmation?: boolean;
   }) => {
     setBusyId(params.orderId);
+    const callLang: AppLanguage =
+      params.language === 'mr-IN' ||
+      params.language === 'te-IN' ||
+      params.language === 'en-IN' ||
+      params.language === 'hi-IN'
+        ? params.language
+        : 'en-IN';
     try {
       const retryRes = await retryOrderSupplierCall({
         idempotencyKey: crypto.randomUUID(),
         orderId: params.orderId,
         supplierOrderId: params.supplierOrderId,
-        language: params.language,
+        language: callLang,
         callMode: params.callMode,
         buyerConfirmation: true,
         recordingNoticeAcknowledged: true,
@@ -1048,7 +1120,10 @@ export const QuotationsPage: React.FC<QuotationsPageProps> = ({ role, defaultTab
             ? (payload as { detail?: string; message?: string }).detail
               || (payload as { message?: string }).message
             : '';
-          notify(formatAgentApiError(detail || startRes.statusText, 'Retry call dispatch failed.'));
+          const msg = `Retry call dispatch failed (HTTP ${startRes.status}): ${formatAgentApiError(detail || startRes.statusText, 'Retry call dispatch failed.')}`;
+          setError(msg);
+          notify(msg);
+          console.error('handleRetryOrderCall /v1/calls/start failed:', startRes.status, payload);
         } else {
           notify('Retry AI voice call dispatched.');
           pollBatchUntilDone(retryRes.batchId);
@@ -1058,7 +1133,10 @@ export const QuotationsPage: React.FC<QuotationsPageProps> = ({ role, defaultTab
       }
       await refresh();
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Unable to retry AI voice call.');
+      const msg = err instanceof Error ? err.message : 'Unable to retry AI voice call.';
+      setError(msg);
+      notify(msg);
+      console.error('handleRetryOrderCall failed:', err);
     } finally {
       setBusyId('');
     }

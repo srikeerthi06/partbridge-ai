@@ -845,7 +845,11 @@ def authorize_buyer_call_batch(*, caller_uid: str | None, data: Any = None) -> d
                     "consentStatus": t["consentStatus"],
                 })
 
-        _tx(db.transaction())
+        try:
+            _tx(db.transaction())
+        except Exception as exc:
+            core._raise_firestore_config_error(exc, "authorize_buyer_call_batch")
+            raise
         return {
             "success": True,
             "batchId": batch_id,
@@ -1507,7 +1511,11 @@ def cancel_pending_calls(*, caller_uid: str | None, data: Any = None) -> dict[st
                 )
             did_cancel[0] = True
 
-        _tx(db.transaction())
+        try:
+            _tx(db.transaction())
+        except Exception as exc:
+            core._raise_firestore_config_error(exc, "cancel_pending_calls")
+            raise
         if did_cancel[0]:
             cancelled += 1
 
@@ -1848,7 +1856,11 @@ def authorize_order_supplier_calls(*, caller_uid: str | None, data: Any = None) 
                 "updatedAt": core.server_timestamp(),
             })
 
-        _tx(db.transaction())
+        try:
+            _tx(db.transaction())
+        except Exception as exc:
+            core._raise_firestore_config_error(exc, "authorize_order_supplier_calls")
+            raise
         return {
             "success": True,
             "orderId": order_id,
@@ -2051,7 +2063,11 @@ def retry_order_supplier_call(*, caller_uid: str | None, data: Any = None) -> di
                 "isDemoMode": is_demo,
             }
 
-        _tx(db.transaction())
+        try:
+            _tx(db.transaction())
+        except Exception as exc:
+            core._raise_firestore_config_error(exc, "retry_order_supplier_call")
+            raise
         return {
             "success": True,
             "orderId": order_id,
