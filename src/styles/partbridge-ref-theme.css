@@ -1,4 +1,4 @@
-/* PARTBRIDGE AI — Reference Glass & Day/Night Theme (UI-only) */
+/* PARTBRIDGE AI — Reference Industrial Glass & Full Day/Night Theme (UI-only) */
 :root {
   --pb-obsidian: #080C16;
   --pb-amber: #F97316;
@@ -6,11 +6,47 @@
   --pb-emerald: #22C98A;
 }
 
-.pb-ref-glass {
-  background: rgba(15, 22, 36, 0.68);
+#bg-factory-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 0;
+  pointer-events: none;
+  display: block;
+  transition: opacity 0.35s ease;
+}
+
+.hero-scrim {
+  background: linear-gradient(90deg, rgba(8, 12, 22, 0.84) 0%, rgba(8, 12, 22, 0.44) 50%, rgba(8, 12, 22, 0.04) 100%);
+}
+
+.pb-ref-glass,
+.glass-card,
+.surface-card {
+  background: rgba(15, 22, 36, 0.66);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   border: 1px solid rgba(255, 255, 255, 0.09);
+  transition: border-color 0.25s ease, transform 0.25s ease, background-color 0.25s ease, opacity 0.35s ease;
+}
+
+.glass-sidebar {
+  background: rgba(10, 15, 28, 0.78);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.console-3d-shell {
+  background: radial-gradient(circle at 75% 25%, rgba(8, 12, 22, 0.18) 0%, rgba(8, 12, 22, 0.58) 100%);
+}
+
+.console-header {
+  background: rgba(8, 12, 22, 0.72);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .pb-ref-dock {
@@ -20,14 +56,246 @@
   border: 1px solid rgba(255, 255, 255, 0.14);
 }
 
+.pb-lamp-card {
+  background: rgba(15, 22, 36, 0.78);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.pb-subcard {
+  background: rgba(8, 12, 22, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.pb-pill {
+  background: rgba(15, 23, 42, 0.75);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+/* ===================================================================== */
+/* FULL DAY (LIGHT) MODE OVERRIDES ACROSS ALL PAGES & CONSOLES           */
+/* ===================================================================== */
+body.day-mode,
+body.day-mode html {
+  background-color: #E2E8F0;
+  color: #0F172A;
+}
+
+body.day-mode .hero-scrim {
+  background: linear-gradient(90deg, rgba(226, 232, 240, 0.94) 0%, rgba(226, 232, 240, 0.72) 58%, rgba(226, 232, 240, 0.14) 100%);
+}
+
 body.day-mode .pb-ref-glass,
-body.day-mode .pb-ref-dock {
+body.day-mode .pb-ref-dock,
+body.day-mode .glass-card,
+body.day-mode .surface-card,
+body.day-mode .pb-lamp-card {
+  background: rgba(255, 255, 255, 0.86);
+  border-color: rgba(15, 23, 42, 0.12);
+  color: #0F172A;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.08);
+}
+
+body.day-mode .glass-sidebar {
+  background: rgba(248, 250, 252, 0.92);
+  border-right-color: rgba(15, 23, 42, 0.12);
+  color: #0F172A;
+}
+
+body.day-mode .console-3d-shell {
+  background: radial-gradient(circle at 75% 25%, rgba(241, 245, 249, 0.34) 0%, rgba(226, 232, 240, 0.78) 100%);
+  color: #0F172A;
+}
+
+body.day-mode .console-header {
+  background: rgba(248, 250, 252, 0.9);
+  border-bottom-color: rgba(15, 23, 42, 0.12);
+  color: #0F172A;
+}
+
+body.day-mode .pb-subcard {
+  background: rgba(241, 245, 249, 0.9);
+  border-color: rgba(15, 23, 42, 0.1);
+  color: #0F172A;
+}
+
+body.day-mode .pb-pill {
   background: rgba(255, 255, 255, 0.88);
   border-color: rgba(15, 23, 42, 0.14);
   color: #0F172A;
 }
 
-body.view-3d-only .pb-ref-foreground {
+/* Readable dark text on light mode surfaces */
+body.day-mode h1,
+body.day-mode h2,
+body.day-mode h3,
+body.day-mode h4,
+body.day-mode .pb-brand-text,
+body.day-mode .text-\[\#F8FAFC\],
+body.day-mode .text-\[\#F5F7FF\] {
+  color: #0F172A;
+}
+
+body.day-mode .console-3d-shell .text-white:not(.bg-\[\#F97316\]):not(.bg-\[\#EA580C\]):not(.bg-rose-600):not(.bg-emerald-600):not(.bg-blue-600):not(button),
+body.day-mode .glass-sidebar .text-white,
+body.day-mode .console-header .text-white,
+body.day-mode .pb-ref-glass .text-white,
+body.day-mode .pb-lamp-card .text-white {
+  color: #0F172A;
+}
+
+body.day-mode .text-slate-200,
+body.day-mode .text-slate-300,
+body.day-mode .text-\[\#9AA9C2\],
+body.day-mode .text-\[\#94A3B8\],
+body.day-mode .text-slate-400 {
+  color: #334155;
+}
+
+body.day-mode .text-\[\#64748B\],
+body.day-mode .text-slate-500 {
+  color: #475569;
+}
+
+/* High-contrast status badge text in Light Mode */
+body.day-mode .text-emerald-300,
+body.day-mode .text-emerald-200 {
+  color: #047857;
+}
+body.day-mode .text-amber-300,
+body.day-mode .text-amber-200 {
+  color: #B45309;
+}
+body.day-mode .text-cyan-300,
+body.day-mode .text-cyan-200 {
+  color: #0E7490;
+}
+body.day-mode .text-rose-300,
+body.day-mode .text-rose-200 {
+  color: #BE123C;
+}
+
+/* Keep white text on solid accent buttons in Day Mode */
+body.day-mode button.bg-\[\#F97316\],
+body.day-mode a.bg-\[\#F97316\],
+body.day-mode button.btn-primary,
+body.day-mode a.btn-primary,
+body.day-mode button.bg-rose-600,
+body.day-mode button.bg-emerald-600,
+body.day-mode button.glow-button,
+body.day-mode span.bg-\[\#F97316\] {
+  color: #FFFFFF !important;
+}
+
+/* Dark inner panels inside dashboards/cards become clean light slate in Day Mode (excludes cyan #06B6D4) */
+body.day-mode .console-3d-shell [class*="bg-[#07"],
+body.day-mode .console-3d-shell [class*="bg-[#08"],
+body.day-mode .console-3d-shell [class*="bg-[#09"],
+body.day-mode .console-3d-shell [class*="bg-[#0A"],
+body.day-mode .console-3d-shell [class*="bg-[#0B"],
+body.day-mode .console-3d-shell [class*="bg-[#0C"],
+body.day-mode .console-3d-shell [class*="bg-[#0D"],
+body.day-mode .console-3d-shell [class*="bg-[#0F1"],
+body.day-mode .console-3d-shell [class*="bg-[#111827"],
+body.day-mode .console-3d-shell thead,
+body.day-mode .console-3d-shell tbody tr,
+body.day-mode .glass-sidebar [class*="bg-[#08"],
+body.day-mode .glass-sidebar [class*="bg-[#0B"] {
+  background-color: rgba(241, 245, 249, 0.92) !important;
+  border-color: rgba(15, 23, 42, 0.12) !important;
+}
+
+body.day-mode .console-3d-shell table {
+  background-color: rgba(255, 255, 255, 0.92) !important;
+  color: #0F172A;
+}
+
+body.day-mode .console-3d-shell thead th {
+  background-color: rgba(226, 232, 240, 0.85) !important;
+  color: #334155 !important;
+}
+
+body.day-mode .console-3d-shell tbody td {
+  color: #0F172A;
+}
+
+body.day-mode .console-3d-shell [class*="border-dashed"] {
+  background-color: rgba(248, 250, 252, 0.95) !important;
+  border-color: rgba(15, 23, 42, 0.25) !important;
+  color: #0F172A !important;
+}
+
+/* Form controls in Day Mode */
+body.day-mode .input-slate,
+body.day-mode .console-3d-shell input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+body.day-mode .console-3d-shell textarea,
+body.day-mode .console-3d-shell select,
+body.day-mode .pb-lamp-card input:not([type="checkbox"]):not([type="radio"]),
+body.day-mode .pb-lamp-card select {
+  background-color: rgba(255, 255, 255, 0.95);
+  border-color: rgba(15, 23, 42, 0.18);
+  color: #0F172A;
+}
+
+body.day-mode .input-slate::placeholder,
+body.day-mode .console-3d-shell input::placeholder,
+body.day-mode .console-3d-shell textarea::placeholder,
+body.day-mode .pb-lamp-card input::placeholder {
+  color: #64748B;
+}
+
+body.day-mode .console-header select option,
+body.day-mode .pb-ref-glass select option,
+body.day-mode .console-3d-shell select option {
+  background-color: #FFFFFF;
+  color: #0F172A;
+}
+
+body.day-mode .border-white\/10,
+body.day-mode .border-white\/12,
+body.day-mode .border-white\/15,
+body.day-mode .border-white\/\[0\.08\],
+body.day-mode .border-white\/\[0\.09\],
+body.day-mode .border-white\/\[0\.12\] {
+  border-color: rgba(15, 23, 42, 0.12);
+}
+
+body.day-mode .btn-secondary {
+  background-color: rgba(255, 255, 255, 0.9);
+  border-color: rgba(15, 23, 42, 0.16);
+  color: #0F172A;
+}
+
+body.day-mode .btn-secondary:hover {
+  background-color: #FFFFFF;
+}
+
+body.day-mode .console-3d-shell .bg-white\/5,
+body.day-mode .console-header .bg-white\/5 {
+  background-color: rgba(15, 23, 42, 0.05);
+}
+
+body.day-mode .console-3d-shell .bg-white\/5:hover,
+body.day-mode .console-header .bg-white\/5:hover {
+  background-color: rgba(15, 23, 42, 0.1);
+}
+
+/* View 3D Only Mode on Landing Page */
+body.view-3d-only .pb-ref-foreground,
+body.pb-view-3d-only .pb-ref-foreground {
   opacity: 0.06;
   pointer-events: none;
+}
+
+/* Day Mode Floating Controller Bar */
+body.day-mode #pb-3d-controller {
+  background: rgba(255, 255, 255, 0.9);
+  border-color: rgba(15, 23, 42, 0.15);
+  color: #0F172A;
+}
+body.day-mode #pb-3d-controller button:not(.bg-\[\#F97316\]) {
+  color: #1E293B;
 }

@@ -1,571 +1,360 @@
-import React, { Suspense, lazy, useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { motion } from 'framer-motion';
 import {
   ArrowRight,
-  Bot,
+  ArrowUpRight,
   Check,
   Cog,
   Cpu,
-  Disc,
-  Factory,
   Gauge,
-  Globe,
+  ScanLine,
   ShieldCheck,
+  SlidersHorizontal,
   Zap,
 } from 'lucide-react';
 import { Navbar } from '../components/Navbar';
-import { Hero3DWorld } from '../components/Hero3DWorld';
-import { INTRO_SESSION_KEY, IntroLoader } from '../components/IntroLoader';
-import { LiveSupplierRadar } from '../components/LiveSupplierRadar';
-import { SecurityGatewayVisual } from '../components/SecurityGatewayVisual';
 import { useAuth } from '../context/AuthContext';
-import { useLanguage } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
-import { SITE_UI_STRINGS } from '../utils/siteTranslations';
+import { useLanguage } from '../context/LanguageContext';
 
-const LazyOrbitalPartsShowcase = lazy(() =>
-  import('../components/OrbitalPartsShowcase').then((m) => ({
-    default: m.OrbitalPartsShowcase,
-  })),
-);
-const LazyAgentNetwork3D = lazy(() =>
-  import('../components/AgentNetwork3D').then((m) => ({
-    default: m.AgentNetwork3D,
-  })),
-);
+const MAHARASHTRA_HUBS = [
+  { key: 'Hingna MIDC', display: 'Hingna MIDC, Nagpur', suppliers: 86, response: '12 km · 35m' },
+  { key: 'Butibori MIDC', display: 'Butibori MIDC, Nagpur', suppliers: 74, response: '28 km · 45m' },
+  { key: 'MIHAN SEZ', display: 'MIHAN SEZ, Nagpur', suppliers: 42, response: '14 km · 30m' },
+  { key: 'Kalmeshwar', display: 'Kalmeshwar, Nagpur', suppliers: 38, response: '24 km · 50m' },
+  { key: 'Pune Chakan', display: 'Pune Chakan, MH', suppliers: 118, response: 'Overnight MH' },
+  { key: 'Mumbai / Navi Mumbai', display: 'Mumbai / Navi Mumbai, MH', suppliers: 104, response: 'Next-Day MH' },
+] as const;
 
-const CATEGORY_ICONS = [Disc, Zap, Gauge, Cog, Cpu];
-
-const FACTORY_GALLERY = [
-  {
-    title: 'Automated Production Floor',
-    image: '/images/step-3-facility.jpg',
-    span: 'md:col-span-2',
-  },
-  {
-    title: 'CNC Precision Machining',
-    image: '/images/step-1-requirement.jpg',
-    span: '',
-  },
-  {
-    title: 'Robotic Assembly Cell',
-    image: '/images/step-2-automation.jpg',
-    span: '',
-  },
-  {
-    title: 'Spare-Parts Inspection',
-    image: '/images/buyer-engineer-inspection.jpg',
-    span: '',
-  },
-  {
-    title: 'Regional MIDC Warehousing',
-    image: '/images/step-4-warehouse.jpg',
-    span: '',
-  },
+const CATEGORIES = [
+  { title: 'AC & Servo Motors', meta: 'IE3-75KW · Hingna', query: 'IE3-75KW-4P Electric Motor', icon: Zap, tone: 'amber' as const },
+  { title: 'Hydraulic Pumps', meta: '350-Bar · Butibori', query: 'HYD-AX350-V4 Hydraulic Pump', icon: Gauge, tone: 'cyan' as const },
+  { title: 'Valves & Actuators', meta: 'REX-4WE6 · MIHAN', query: 'REX-4WE6 Control Valve', icon: SlidersHorizontal, tone: 'amber' as const },
+  { title: 'Gearboxes & Drives', meta: 'GBX-H420 · Chakan', query: 'GBX-H420 Planetary Gearbox', icon: Cog, tone: 'cyan' as const },
+  { title: 'PLC & Automation', meta: 'Verified OEM Stock', query: 'PLC-S7 Industrial Sensor', icon: Cpu, tone: 'emerald' as const },
 ];
+
+const BAY_CARDS = [
+  { tag: 'BAY 01 · X-RAY READY', label: '75 kW AC Motor • Bay 01', chapter: 0, xray: true, accent: 'text-[#F97316] hover:border-[#F97316]/60' },
+  { tag: 'BAY 02 · 7 PISTONS', label: '350-Bar Hydraulic Pump • Bay 02', chapter: 1, xray: true, accent: 'text-[#06B6D4] hover:border-[#06B6D4]/60' },
+  { tag: 'BAY 03 · LIVE WELD & QC', label: 'Robotic QC Line • Bay 03', chapter: 2, xray: false, accent: 'text-[#22C98A] hover:border-emerald-400/60' },
+];
+
+function focusFactoryBay(chapter: number, xray: boolean) {
+  window.dispatchEvent(new CustomEvent('pb-factory-control', { detail: { chapter, xray } }));
+}
 
 export const LandingPage: React.FC = () => {
   const navigate = useNavigate();
   const { profile } = useAuth();
-  const { language } = useLanguage();
-  const { theme, isDay } = useTheme();
-  const t = SITE_UI_STRINGS[language] ?? SITE_UI_STRINGS['en-IN'];
+  const { isDay } = useTheme();
+  const { t } = useLanguage();
+  const [selectedHubKey, setSelectedHubKey] = useState<string>(MAHARASHTRA_HUBS[0].key);
 
-  const [introActive, setIntroActive] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    try {
-      return window.sessionStorage.getItem(INTRO_SESSION_KEY) !== '1';
-    } catch {
-      return false;
+  const selectedHub = MAHARASHTRA_HUBS.find((h) => h.key === selectedHubKey) ?? MAHARASHTRA_HUBS[0];
+
+  const handleBuyerEntry = (query?: string) => {
+    const target = query ? `/buyer/agent?q=${encodeURIComponent(query)}` : '/buyer';
+    if (profile?.role === 'buyer') {
+      navigate(target);
+      return;
     }
-  });
-  const [introPhase, setIntroPhase] = useState<'partbridge' | 'ai' | 'complete'>(() =>
-    introActive ? 'partbridge' : 'complete',
-  );
-  const [scrollProgress, setScrollProgress] = useState(0);
-  const [activeStage, setActiveStage] = useState(0);
-
-  useEffect(() => {
-    let ticking = false;
-    const updateScroll = () => {
-      ticking = false;
-      const doc = document.documentElement;
-      const maxScroll = Math.max(1, doc.scrollHeight - window.innerHeight);
-      const ratio = Math.max(0, Math.min(1, window.scrollY / maxScroll));
-      setScrollProgress(ratio);
-      setActiveStage(Math.min(6, Math.floor(ratio * 7)));
-    };
-    const onScroll = () => {
-      if (!ticking) {
-        ticking = true;
-        requestAnimationFrame(updateScroll);
-      }
-    };
-    updateScroll();
-    window.addEventListener('scroll', onScroll, { passive: true });
-    window.addEventListener('resize', onScroll, { passive: true });
-    return () => {
-      window.removeEventListener('scroll', onScroll);
-      window.removeEventListener('resize', onScroll);
-    };
-  }, []);
-
-  const handleCategoryClick = (item: { title: string; query: string }) => {
-    const specPayload = {
-      modelNumber: item.query,
-      description: `${item.title} sourcing request via PARTBRIDGE AI.`,
-    };
-    try {
-      window.sessionStorage.setItem('partbridge.buyerAiPrefill.v1', JSON.stringify(specPayload));
-    } catch {
-      // Ignore storage errors.
-    }
-    const qs = new URLSearchParams({
-      q: item.query,
-      desc: specPayload.description,
-    }).toString();
-    navigate(`/buyer/agent?${qs}`, { state: { prefillSpec: specPayload } });
+    navigate('/login');
   };
 
-  const glassCardClass = isDay
-    ? 'bg-white/82 border-slate-900/10 text-slate-900 shadow-lg backdrop-blur-md'
-    : 'bg-slate-900/72 border-white/10 text-white shadow-xl backdrop-blur-md';
-
-  const mutedText = isDay ? 'text-slate-600' : 'text-slate-300';
-  const subtlePillClass = isDay
-    ? 'border-slate-900/12 bg-white/82 text-slate-900 backdrop-blur-md'
-    : 'border-white/12 bg-slate-900/72 text-slate-100 backdrop-blur-md';
+  const handleSupplierEntry = () => {
+    if (profile?.role === 'supplier') {
+      navigate('/supplier');
+      return;
+    }
+    navigate('/register?role=supplier');
+  };
 
   return (
-    <div
-      className={`relative min-h-screen overflow-x-hidden transition-colors duration-500 ${
-        isDay ? 'bg-[#E2E8F0] text-[#0F172A]' : 'bg-[#080E1A] text-[#F8FAFC]'
-      }`}
-    >
-      {/* Full-Screen Scroll-Driven 3D Industrial World + Day/Night Lighting */}
-      <Hero3DWorld
-        scrollProgress={scrollProgress}
-        activeStage={activeStage}
-        theme={theme}
-        introPhase={introPhase}
-      />
-
-      {/* Cinematic 3.5s Particle Intro (Session-Aware & Immediately Skippable) */}
-      <IntroLoader
-        active={introActive}
-        onPhaseChange={setIntroPhase}
-        onComplete={() => setIntroActive(false)}
-      />
-
-      {/* Fixed Centered Floating Pill Navbar */}
+    <div className={`relative min-h-screen overflow-x-hidden bg-transparent ${isDay ? 'text-[#0F172A]' : 'text-[#F8FAFC]'}`}>
       <Navbar />
 
-      <main className="relative z-10">
-        {/* ===================================================================== */}
-        {/* HERO SECTION — LEFT-ALIGNED OVER OPEN 3D INDUSTRIAL WORLD              */}
-        {/* ===================================================================== */}
-        <section
-          id="hero"
-          className="relative min-h-screen flex items-center pt-28 pb-16 px-4 sm:px-6 lg:px-8"
-        >
-          {/* Left-edge subtle horizontal gradient scrim for readability without covering 3D scene */}
-          <div
-            aria-hidden="true"
-            className={`pointer-events-none absolute inset-y-0 left-0 w-full lg:w-[68%] ${
-              isDay
-                ? 'bg-gradient-to-r from-[#F8FAFC]/88 via-[#E2E8F0]/55 to-transparent'
-                : 'bg-gradient-to-r from-[#080E1A]/90 via-[#080E1A]/55 to-transparent'
-            }`}
-          />
+      <main className="pb-ref-foreground relative z-10 transition-opacity duration-500">
+        {/* HERO — TRANSPARENT OVER FIXED 3D FACTORY */}
+        <section id="hero" className="relative min-h-screen flex flex-col justify-center pt-24 pb-20 px-4 sm:px-6 lg:px-8">
+          <div className="hero-scrim pointer-events-none absolute inset-y-0 left-0 w-full lg:w-[58%]" />
 
           <div className="relative mx-auto w-full max-w-7xl">
-            <div className="max-w-2xl space-y-6">
-              {/* Dual-tone Eyebrow Pill */}
-              <div
-                className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-medium ${subtlePillClass}`}
-              >
-                <span className="font-bold text-[#F97316]">{t.hero.eyebrowBrand}</span>
-                <span className="h-3 w-[1px] bg-current opacity-20" />
-                <span className="text-[#06B6D4]">{t.hero.eyebrowTag}</span>
+            <div className="max-w-xl space-y-5">
+              <div className="pb-pill inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-semibold">
+                <span className="font-bold text-[#F97316]">PARTBRIDGE AI</span>
+                <span className="h-3 w-px bg-current opacity-20" />
+                <span className="text-[#06B6D4]">{t('hero.eyebrowTag', 'NAGPUR, MAHARASHTRA')}</span>
               </div>
 
-              {/* Bold Uppercase Amber Sub-label */}
-              <p className="font-display text-xs sm:text-sm font-bold uppercase tracking-[0.16em] text-[#F97316]">
-                {t.hero.subLabel}
-              </p>
-
-              {/* Massive Two-Line Display Headline */}
-              <h1 className="font-display font-extrabold tracking-tight leading-[1.04] text-4xl sm:text-6xl lg:text-[4.25rem]">
-                <span className={isDay ? 'block text-slate-900' : 'block text-white'}>
-                  {t.hero.line1}
-                </span>
-                <span className="block text-[#F97316]">{t.hero.line2}</span>
+              <h1 className="font-display text-4xl sm:text-5xl lg:text-[4rem] font-extrabold tracking-tight leading-[1.04] uppercase">
+                <span className="block">{t('hero.line1', 'INDUSTRIAL SPARE PARTS.')}</span>
+                <span className="block text-[#F97316]">{t('hero.line2', 'ZERO DOWNTIME.')}</span>
               </h1>
 
-              {/* Two-Line Concise Description */}
-              <p className={`text-base sm:text-lg leading-relaxed ${mutedText}`}>
-                {t.hero.subtitleLine1}
-                <br className="hidden sm:inline" /> {t.hero.subtitleLine2}
+              <p className="text-sm sm:text-base text-slate-300">
+                {t('hero.subtitle', 'AI sourcing & multilingual voice procurement across Nagpur MIDC & Maharashtra.')}
               </p>
 
-              {/* Three Translucent Information Pills */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
-                {[
-                  { title: t.hero.pill1Title, sub: t.hero.pill1Sub },
-                  { title: t.hero.pill2Title, sub: t.hero.pill2Sub },
-                  { title: t.hero.pill3Title, sub: t.hero.pill3Sub },
-                ].map((pill) => (
-                  <div
-                    key={pill.title}
-                    className={`rounded-2xl border px-3.5 py-2.5 text-xs ${subtlePillClass}`}
-                  >
-                    <p className="font-semibold">{pill.title}</p>
-                    <p className={`mt-0.5 text-[11px] ${mutedText}`}>{pill.sub}</p>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="pb-pill rounded-full px-3 py-1 text-[11px] font-semibold">{t('hero.pill1', 'Nagpur MIDC Verified')}</span>
+                <span className="pb-pill rounded-full px-3 py-1 text-[11px] font-semibold text-[#06B6D4]">{t('hero.pill2', '9-Language AI Voice')}</span>
+                <span className="pb-pill rounded-full px-3 py-1 text-[11px] font-semibold text-[#22C98A]">{t('hero.pill3', 'Same-Day Dispatch')}</span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={() => handleBuyerEntry()}
+                  className="inline-flex items-center gap-2 rounded-full bg-[#F97316] hover:bg-[#EA580C] px-6 py-3 text-sm font-bold text-white shadow-xl shadow-orange-500/25 transition cursor-pointer"
+                >
+                  <span>{t('hero.ctaPrimary', 'Start Sourcing')}</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => focusFactoryBay(0, true)}
+                  className="pb-pill inline-flex items-center gap-2 rounded-full border-cyan-500/40 bg-cyan-500/12 hover:bg-cyan-500/22 px-5 py-3 text-sm font-semibold text-[#06B6D4] transition cursor-pointer"
+                >
+                  <ScanLine className="w-4 h-4" />
+                  <span>{t('hero.ctaSecondary', 'Inspect 3D Bay')}</span>
+                </button>
+              </div>
+            </div>
+
+            {/* 3 Quick-Jump 3D Factory Bay Cards */}
+            <div id="bay-strip" className="mt-14 grid grid-cols-1 md:grid-cols-3 gap-3 max-w-4xl">
+              {BAY_CARDS.map((bay, idx) => (
+                <button
+                  key={bay.tag}
+                  type="button"
+                  onClick={() => focusFactoryBay(bay.chapter, bay.xray)}
+                  className={`glass-card rounded-2xl p-3.5 text-left flex items-center justify-between gap-3 cursor-pointer ${bay.accent}`}
+                >
+                  <div>
+                    <p className="font-mono-tech text-[10px] font-bold">{t(`bay.${idx + 1}.tag`, bay.tag)}</p>
+                    <p className={`text-xs sm:text-sm font-bold mt-0.5 ${isDay ? 'text-slate-900' : 'text-white'}`}>{t(`bay.${idx + 1}.label`, bay.label)}</p>
                   </div>
-                ))}
-              </div>
-
-              {/* Hero CTAs */}
-              <div className="flex flex-wrap items-center gap-3 pt-2">
-                <Link
-                  to={profile?.role === 'buyer' ? '/buyer' : '/register'}
-                  className="inline-flex items-center gap-2 rounded-full bg-[#F97316] hover:bg-[#EA580C] px-7 py-3.5 text-sm font-semibold text-white shadow-lg shadow-orange-500/20 transition-colors"
-                >
-                  <span>{t.hero.ctaPrimary}</span>
-                </Link>
-                <a
-                  href="#orbital-showcase"
-                  className={`inline-flex items-center gap-2 rounded-full border px-6 py-3.5 text-sm font-semibold transition ${subtlePillClass} hover:border-[#06B6D4]`}
-                >
-                  <span>{t.hero.ctaSecondary}</span>
-                </a>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* ===================================================================== */}
-        {/* SIGNATURE SECTION — INTERACTIVE ORBITAL SPARE-PARTS SHOWCASE          */}
-        {/* ===================================================================== */}
-        <Suspense
-          fallback={
-            <div
-              id="orbital-showcase"
-              className="min-h-[90vh] flex items-center justify-center text-xs text-slate-400"
-            >
-              Loading Interactive 3D Spare-Parts Showcase…
-            </div>
-          }
-        >
-          <LazyOrbitalPartsShowcase />
-        </Suspense>
-
-        {/* ===================================================================== */}
-        {/* KEY METRICS BENTO SECTION (HONEST ILLUSTRATIVE PREVIEW)               */}
-        {/* ===================================================================== */}
-        <section id="how-it-works" className="relative z-10 py-16 sm:py-20 px-4 sm:px-6 lg:px-8">
-          <div className="mx-auto max-w-7xl space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span
-                className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-[11px] font-semibold uppercase tracking-wider ${subtlePillClass}`}
-              >
-                <span className="h-1.5 w-1.5 rounded-full bg-[#F97316]" />
-                {t.metrics.badge}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              {[
-                { val: t.metrics.card1Val, label: t.metrics.card1Label },
-                { val: t.metrics.card2Val, label: t.metrics.card2Label },
-                { val: t.metrics.card3Val, label: t.metrics.card3Label },
-                { val: t.metrics.card4Val, label: t.metrics.card4Label },
-              ].map((m) => (
-                <div
-                  key={m.label}
-                  className={`rounded-3xl border p-6 transition-transform duration-200 hover:-translate-y-0.5 ${glassCardClass}`}
-                >
-                  <p className="font-display text-3xl sm:text-4xl font-extrabold text-[#F97316]">
-                    {m.val}
-                  </p>
-                  <p className={`mt-2 text-xs sm:text-sm font-medium ${mutedText}`}>{m.label}</p>
-                </div>
+                  <ArrowUpRight className="w-4 h-4 shrink-0" />
+                </button>
               ))}
             </div>
           </div>
         </section>
 
-        {/* ===================================================================== */}
-        {/* FIVE-COLUMN INDUSTRIAL CATEGORIES GRID                                */}
-        {/* ===================================================================== */}
-        <section id="categories" className="relative z-10 py-16 px-4 sm:px-6 lg:px-8">
-          <div className="mx-auto max-w-7xl space-y-8">
-            <div className="max-w-2xl space-y-2">
-              <h2 className="font-display text-2xl sm:text-4xl font-extrabold tracking-tight">
-                {t.categoriesSection.heading}
-              </h2>
-              <p className={`text-sm sm:text-base ${mutedText}`}>
-                {t.categoriesSection.subtitle}
-              </p>
+        {/* 4 UNIFORM KEY METRICS */}
+        <section id="how-it-works" className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="glass-card rounded-2xl p-6">
+              <p className="font-mono-tech text-3xl sm:text-4xl font-bold text-[#F97316]">240+</p>
+              <p className="mt-1.5 text-xs sm:text-sm font-medium text-slate-300">{t('kpi.1.label', 'Verified Maharashtra Suppliers')}</p>
             </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-              {t.categoriesSection.items.map((cat, idx) => {
-                const Icon = CATEGORY_ICONS[idx % CATEGORY_ICONS.length];
-                return (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    onClick={() => handleCategoryClick(cat)}
-                    className={`group rounded-3xl border p-5 text-left flex flex-col justify-between gap-4 transition-all duration-200 hover:-translate-y-1 hover:border-[#F97316]/60 cursor-pointer ${glassCardClass}`}
-                  >
-                    <div className="space-y-3">
-                      <div className="inline-flex rounded-2xl border border-[#F97316]/25 bg-[#F97316]/12 p-3 text-[#F97316]">
-                        <Icon className="h-5 w-5" />
-                      </div>
-                      <h3 className="font-display text-base font-bold leading-snug">{cat.title}</h3>
-                      <p className={`text-xs leading-relaxed ${mutedText}`}>{cat.subtitle}</p>
-                    </div>
-                    <span className="text-xs font-semibold text-[#06B6D4] group-hover:text-[#F97316] transition-colors">
-                      {t.categoriesSection.actionHint}
-                    </span>
-                  </button>
-                );
-              })}
+            <div className="glass-card rounded-2xl p-6">
+              <p className="font-mono-tech text-3xl sm:text-4xl font-bold text-[#06B6D4]">&lt; 4 min</p>
+              <p className="mt-1.5 text-xs sm:text-sm font-medium text-slate-300">{t('kpi.2.label', 'Avg. Voice Quote Time')}</p>
+            </div>
+            <div className="glass-card rounded-2xl p-6">
+              <p className="font-mono-tech text-3xl sm:text-4xl font-bold">9</p>
+              <p className="mt-1.5 text-xs sm:text-sm font-medium text-slate-300">{t('kpi.3.label', 'Indian Languages Supported')}</p>
+            </div>
+            <div className="glass-card rounded-2xl p-6">
+              <p className="font-mono-tech text-3xl sm:text-4xl font-bold text-[#22C98A]">Nagpur</p>
+              <p className="mt-1.5 text-xs sm:text-sm font-medium text-slate-300">{t('kpi.4.label', 'Hingna & Butibori MIDC Hub')}</p>
             </div>
           </div>
         </section>
 
-        {/* ===================================================================== */}
-        {/* FACTORY ENVIRONMENTS GALLERY & ROLE-ISOLATED AI GATEWAY               */}
-        {/* ===================================================================== */}
-        <section id="factory-story" className="relative z-10 py-16 px-4 sm:px-6 lg:px-8">
-          <div className="mx-auto max-w-7xl space-y-10">
-            <div className="max-w-2xl space-y-2">
-              <h2 className="font-display text-2xl sm:text-4xl font-extrabold tracking-tight">
-                {t.factorySection.heading}
-              </h2>
-              <p className={`text-sm sm:text-base ${mutedText}`}>
-                {t.factorySection.subtitle}
-              </p>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {FACTORY_GALLERY.map((item) => (
-                <motion.figure
-                  key={item.title}
-                  initial={{ opacity: 0, y: 12 }}
-                  whileInView={{ opacity: 1, y: 0 }}
-                  viewport={{ once: true, amount: 0.2 }}
-                  transition={{ duration: 0.4 }}
-                  className={`rounded-3xl border overflow-hidden flex flex-col ${glassCardClass} ${item.span}`}
+        {/* 5-COLUMN INDUSTRIAL CATEGORIES */}
+        <section id="categories" className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
+          <div className="mb-6 flex items-center justify-between gap-3">
+            <h2 className="font-display text-2xl sm:text-3xl font-extrabold">{t('cat.heading', 'Industrial Categories')}</h2>
+            <span className="font-mono-tech text-[11px] text-[#06B6D4]">{t('cat.hint', 'CLICK TO SOURCE')}</span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+            {CATEGORIES.map((cat, idx) => {
+              const Icon = cat.icon;
+              const catKeys = ['cat.motors', 'cat.pumps', 'cat.valves', 'cat.gears', 'cat.plc'];
+              const iconBg =
+                cat.tone === 'amber'
+                  ? 'bg-[#F97316]/15 text-[#F97316]'
+                  : cat.tone === 'cyan'
+                    ? 'bg-cyan-500/15 text-[#06B6D4]'
+                    : 'bg-emerald-500/15 text-[#22C98A]';
+              return (
+                <button
+                  key={cat.title}
+                  type="button"
+                  onClick={() => handleBuyerEntry(cat.query)}
+                  className="glass-card rounded-2xl p-5 text-left hover:-translate-y-1 hover:border-[#F97316]/50 cursor-pointer space-y-3"
                 >
-                  <div className="h-56 sm:h-64 w-full overflow-hidden">
-                    <img
-                      src={item.image}
-                      alt={item.title}
-                      loading="lazy"
-                      className="h-full w-full object-cover transition-transform duration-700 hover:scale-[1.03]"
-                    />
+                  <div className={`inline-flex rounded-xl p-2.5 ${iconBg}`}>
+                    <Icon className="w-5 h-5" />
                   </div>
-                  <figcaption className="px-4 py-3 text-xs font-semibold">
-                    {item.title}
-                  </figcaption>
-                </motion.figure>
-              ))}
-            </div>
+                  <h3 className="font-display text-sm font-bold">{t(catKeys[idx], cat.title)}</h3>
+                  <p className="font-mono-tech text-[11px] text-[#06B6D4]">{cat.meta}</p>
+                </button>
+              );
+            })}
+          </div>
+        </section>
 
-            <div className={`rounded-3xl border p-5 sm:p-8 grid grid-cols-1 lg:grid-cols-2 gap-6 items-center ${glassCardClass}`}>
-              <div className="space-y-4">
-                <SecurityGatewayVisual />
+        {/* BUYER VS SUPPLIER ROLES */}
+        <section id="buyer-supplier" className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <div className="glass-card rounded-3xl p-6 sm:p-7 flex flex-col justify-between gap-5">
+              <div className="space-y-3">
+                <span className="inline-flex items-center rounded-full bg-[#F97316]/15 border border-[#F97316]/30 px-3 py-1 font-mono-tech text-[10px] font-bold text-[#F97316]">
+                  {t('roles.buyerBadge', 'BUYER WORKSPACE')}
+                </span>
+                <h3 className="font-display text-2xl font-bold">{t('roles.buyerTitle', 'For Plant & Fleet Buyers')}</h3>
+                <ul className="space-y-2 text-xs sm:text-sm text-slate-300">
+                  <li className="flex items-center gap-2"><Check className="w-4 h-4 text-[#F97316]" />{t('roles.buyerF1', 'OEM search & photo inspection')}</li>
+                  <li className="flex items-center gap-2"><Check className="w-4 h-4 text-[#F97316]" />{t('roles.buyerF2', 'Authorized AI supplier calling workflow')}</li>
+                  <li className="flex items-center gap-2"><Check className="w-4 h-4 text-[#F97316]" />{t('roles.buyerF3', 'Side-by-side quote comparison')}</li>
+                </ul>
               </div>
-              <div className="rounded-2xl border border-white/10 overflow-hidden bg-slate-950/80">
-                <Suspense
-                  fallback={
-                    <div className="h-72 flex items-center justify-center text-xs text-slate-400">
-                      Loading Agent Network…
-                    </div>
-                  }
+              <div>
+                <button
+                  type="button"
+                  onClick={() => handleBuyerEntry()}
+                  className="inline-flex items-center gap-2 rounded-full bg-[#F97316] hover:bg-[#EA580C] px-5 py-2.5 text-xs font-bold text-white transition cursor-pointer"
                 >
-                  <LazyAgentNetwork3D className="h-72 sm:h-80" workflowStage="showcase" />
-                </Suspense>
+                  <span>{t('roles.buyerCta', 'Buyer Console')}</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="glass-card rounded-3xl p-6 sm:p-7 flex flex-col justify-between gap-5">
+              <div className="space-y-3">
+                <span className="inline-flex items-center rounded-full bg-[#06B6D4]/15 border border-[#06B6D4]/30 px-3 py-1 font-mono-tech text-[10px] font-bold text-[#06B6D4]">
+                  {t('roles.supplierBadge', 'SUPPLIER WORKSPACE')}
+                </span>
+                <h3 className="font-display text-2xl font-bold">{t('roles.supplierTitle', 'For Industrial Suppliers')}</h3>
+                <ul className="space-y-2 text-xs sm:text-sm text-slate-300">
+                  <li className="flex items-center gap-2"><ShieldCheck className="w-4 h-4 text-[#06B6D4]" />{t('roles.supplierF1', 'Private rack inventory & catalogue sync')}</li>
+                  <li className="flex items-center gap-2"><ShieldCheck className="w-4 h-4 text-[#06B6D4]" />{t('roles.supplierF2', 'Explicit opt-in AI voice consent controls')}</li>
+                  <li className="flex items-center gap-2"><ShieldCheck className="w-4 h-4 text-[#06B6D4]" />{t('roles.supplierF3', 'Direct RFQ & order acceptance')}</li>
+                </ul>
+              </div>
+              <div>
+                <button
+                  type="button"
+                  onClick={handleSupplierEntry}
+                  className="inline-flex items-center gap-2 rounded-full bg-[#06B6D4] hover:bg-cyan-400 px-5 py-2.5 text-xs font-bold text-slate-950 transition cursor-pointer"
+                >
+                  <span>{t('roles.supplierCta', 'Supplier Console')}</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
               </div>
             </div>
           </div>
         </section>
 
-        {/* ===================================================================== */}
-        {/* BUYER VS SUPPLIER SECTION                                             */}
-        {/* ===================================================================== */}
-        <section id="buyer-supplier" className="relative z-10 py-16 px-4 sm:px-6 lg:px-8">
-          <div className="mx-auto max-w-7xl space-y-8">
-            <div className="max-w-2xl space-y-2">
-              <h2 className="font-display text-2xl sm:text-4xl font-extrabold tracking-tight">
-                {t.rolesSection.heading}
-              </h2>
-              <p className={`text-sm sm:text-base ${mutedText}`}>
-                {t.rolesSection.subtitle}
-              </p>
+        {/* LIVE NAGPUR & MAHARASHTRA HUB RADAR */}
+        <section id="live-network" className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
+          <div className="glass-card rounded-3xl p-6 sm:p-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+            <div className="lg:col-span-5">
+              <div className="rounded-2xl border border-cyan-500/20 bg-[#060A14]/90 p-4">
+                <svg viewBox="0 0 320 220" className="w-full h-52" fill="none" role="img" aria-label="Maharashtra industrial hub map">
+                  <path d="M0 55 H320 M0 110 H320 M0 165 H320 M80 0 V220 M160 0 V220 M240 0 V220" stroke="rgba(6,182,212,0.08)" />
+                  <path d="M168 106 Q128 98 92 124" stroke="#06B6D4" strokeWidth="1.5" strokeDasharray="4 4" strokeOpacity="0.75" />
+                  <path d="M168 106 Q196 140 228 164" stroke="#F97316" strokeWidth="1.5" strokeDasharray="4 4" strokeOpacity="0.8" />
+                  <path d="M168 106 Q114 78 66 86" stroke="#22C98A" strokeWidth="1.5" strokeDasharray="4 4" strokeOpacity="0.75" />
+                  <path d="M92 124 Q64 134 44 148" stroke="#06B6D4" strokeWidth="1.5" strokeDasharray="4 4" strokeOpacity="0.7" />
+                  <g onClick={() => setSelectedHubKey('Hingna MIDC')} className="cursor-pointer"><circle cx="168" cy="106" r="7" fill="#F97316" /><text x="178" y="102" fill="#F8FAFC" fontSize="9" fontFamily="JetBrains Mono">Nagpur • Hingna</text></g>
+                  <g onClick={() => setSelectedHubKey('Butibori MIDC')} className="cursor-pointer"><circle cx="228" cy="164" r="6" fill="#06B6D4" /><text x="174" y="182" fill="#94A3B8" fontSize="9" fontFamily="JetBrains Mono">Butibori MIDC</text></g>
+                  <g onClick={() => setSelectedHubKey('MIHAN SEZ')} className="cursor-pointer"><circle cx="212" cy="128" r="5" fill="#22C98A" /><text x="220" y="131" fill="#94A3B8" fontSize="9" fontFamily="JetBrains Mono">MIHAN SEZ</text></g>
+                  <g onClick={() => setSelectedHubKey('Kalmeshwar')} className="cursor-pointer"><circle cx="136" cy="70" r="5" fill="#06B6D4" /><text x="145" y="73" fill="#94A3B8" fontSize="9" fontFamily="JetBrains Mono">Kalmeshwar</text></g>
+                  <g onClick={() => setSelectedHubKey('Pune Chakan')} className="cursor-pointer"><circle cx="92" cy="124" r="5" fill="#F97316" /><text x="64" y="142" fill="#94A3B8" fontSize="9" fontFamily="JetBrains Mono">Pune Chakan</text></g>
+                  <g onClick={() => setSelectedHubKey('Mumbai / Navi Mumbai')} className="cursor-pointer"><circle cx="44" cy="148" r="5" fill="#06B6D4" /><text x="12" y="168" fill="#94A3B8" fontSize="9" fontFamily="JetBrains Mono">Mumbai MH</text></g>
+                </svg>
+              </div>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              {/* Left: Industrial Buyers */}
-              <div className={`rounded-3xl border p-7 sm:p-8 flex flex-col justify-between gap-6 ${glassCardClass}`}>
-                <div className="space-y-4">
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F97316]/15 border border-[#F97316]/30 px-3 py-1 text-[11px] font-bold tracking-wider text-[#F97316]">
-                    <Bot className="h-3.5 w-3.5" />
-                    {t.rolesSection.buyerBadge}
-                  </span>
-                  <h3 className="font-display text-2xl font-bold">{t.rolesSection.buyerTitle}</h3>
-                  <ul className="space-y-3 text-sm">
-                    {t.rolesSection.buyerFeatures.map((feat) => (
-                      <li key={feat} className="flex items-start gap-2.5">
-                        <span className="mt-0.5 rounded-full bg-[#F97316]/20 p-1 text-[#F97316] shrink-0">
-                          <Check className="h-3.5 w-3.5" />
-                        </span>
-                        <span className={mutedText}>{feat}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-
-                <div>
-                  <Link
-                    to={profile?.role === 'buyer' ? '/buyer' : '/register?role=buyer'}
-                    className="inline-flex items-center gap-2 rounded-full bg-[#F97316] hover:bg-[#EA580C] px-6 py-3 text-sm font-semibold text-white transition-colors"
-                  >
-                    <span>{t.rolesSection.buyerCta}</span>
-                  </Link>
-                </div>
+            <div className="lg:col-span-7 space-y-5">
+              <div>
+                <span className="font-mono-tech text-[11px] font-bold tracking-widest text-[#06B6D4] uppercase">
+                  {t('radar.eyebrow', 'MAHARASHTRA CORRIDOR')}
+                </span>
+                <h2 className="font-display text-2xl sm:text-3xl font-extrabold mt-1">
+                  {t('radar.heading', 'Regional Supplier Hubs')}
+                </h2>
               </div>
 
-              {/* Right: Verified Suppliers */}
-              <div className={`rounded-3xl border p-7 sm:p-8 flex flex-col justify-between gap-6 ${glassCardClass}`}>
-                <div className="space-y-4">
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[#06B6D4]/15 border border-[#06B6D4]/30 px-3 py-1 text-[11px] font-bold tracking-wider text-[#06B6D4]">
-                    <Factory className="h-3.5 w-3.5" />
-                    {t.rolesSection.supplierBadge}
-                  </span>
-                  <h3 className="font-display text-2xl font-bold">{t.rolesSection.supplierTitle}</h3>
-                  <ul className="space-y-3 text-sm">
-                    {t.rolesSection.supplierFeatures.map((feat) => (
-                      <li key={feat} className="flex items-start gap-2.5">
-                        <span className="mt-0.5 rounded-full bg-[#06B6D4]/20 p-1 text-[#06B6D4] shrink-0">
-                          <ShieldCheck className="h-3.5 w-3.5" />
-                        </span>
-                        <span className={mutedText}>{feat}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
+              <div className="flex flex-wrap gap-2">
+                {MAHARASHTRA_HUBS.map((hub) => {
+                  const active = hub.key === selectedHub.key;
+                  return (
+                    <button
+                      key={hub.key}
+                      type="button"
+                      onClick={() => setSelectedHubKey(hub.key)}
+                      className={`rounded-full px-4 py-2 text-xs font-semibold transition cursor-pointer ${
+                        active
+                          ? 'bg-[#F97316] text-white shadow-lg shadow-orange-500/25'
+                          : 'pb-pill text-slate-300 hover:border-[#F97316]/50'
+                      }`}
+                    >
+                      {hub.key}
+                    </button>
+                  );
+                })}
+              </div>
 
+              <div className="pb-subcard grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-2xl p-4">
                 <div>
-                  <Link
-                    to={profile?.role === 'supplier' ? '/supplier' : '/register?role=supplier'}
-                    className="inline-flex items-center gap-2 rounded-full bg-[#06B6D4] hover:bg-cyan-400 px-6 py-3 text-sm font-semibold text-slate-950 transition-colors"
-                  >
-                    <span>{t.rolesSection.supplierCta}</span>
-                  </Link>
+                  <p className="font-mono-tech text-[10px] text-slate-400 uppercase">Selected Hub</p>
+                  <p className="mt-1 font-display text-sm sm:text-base font-bold">{selectedHub.display}</p>
+                </div>
+                <div>
+                  <p className="font-mono-tech text-[10px] text-slate-400 uppercase">Active Suppliers</p>
+                  <p className="mt-1 font-mono-tech text-sm sm:text-base font-bold text-[#06B6D4]">{selectedHub.suppliers}</p>
+                </div>
+                <div>
+                  <p className="font-mono-tech text-[10px] text-slate-400 uppercase">Distance / ETA</p>
+                  <p className="mt-1 font-mono-tech text-sm sm:text-base font-bold text-[#22C98A]">{selectedHub.response}</p>
                 </div>
               </div>
             </div>
           </div>
         </section>
 
-        {/* ===================================================================== */}
-        {/* LIVE BLUEPRINT SUPPLIER NETWORK & RADAR MAP                           */}
-        {/* ===================================================================== */}
-        <LiveSupplierRadar />
-      </main>
-
-      {/* ===================================================================== */}
-      {/* CLEAN TRANSLUCENT GLASS FOOTER (3 COLUMNS, VERIFIED DATA ONLY)        */}
-      {/* ===================================================================== */}
-      <footer id="contact" className="relative z-10 px-4 sm:px-6 lg:px-8 pb-10 pt-6">
-        <div className={`mx-auto max-w-7xl rounded-3xl border p-7 sm:p-10 space-y-8 ${glassCardClass}`}>
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-8">
-            <div className="md:col-span-4 space-y-3">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-full bg-[#F97316] flex items-center justify-center">
-                  <Cpu className="w-4 h-4 text-white" />
+        {/* CLEAN 3-COLUMN GLASS FOOTER */}
+        <footer className="mx-auto max-w-7xl px-4 pt-4 pb-24 sm:px-6 lg:px-8">
+          <div className="glass-card rounded-3xl p-6 sm:p-7 grid grid-cols-1 md:grid-cols-3 gap-6 text-xs">
+            <div className="space-y-2">
+              <div className="flex items-center gap-2">
+                <div className="flex h-7 w-7 items-center justify-center rounded-full bg-[#F97316] text-white">
+                  <Cpu className="w-3.5 h-3.5" />
                 </div>
-                <span className="font-display font-bold text-lg">
+                <span className="font-display text-base font-extrabold">
                   PARTBRIDGE <span className="text-[#F97316]">AI</span>
                 </span>
               </div>
-              <p className={`text-xs leading-relaxed max-w-xs ${mutedText}`}>
-                {t.footer.tagline}
-              </p>
+              <p className="text-slate-400">Nagpur, Maharashtra, India • Hingna &amp; Butibori MIDC</p>
             </div>
 
-            <div className="md:col-span-8 grid grid-cols-1 sm:grid-cols-3 gap-6 text-xs">
-              <div className="space-y-2.5">
-                <p className="font-bold uppercase tracking-wider text-[#F97316]">
-                  {t.footer.colPlatform}
-                </p>
-                <ul className={`space-y-2 ${mutedText}`}>
-                  <li>
-                    <a href="#how-it-works" className="hover:text-[#F97316] transition-colors">
-                      {t.footer.linkHowItWorks}
-                    </a>
-                  </li>
-                  <li>
-                    <Link to="/buyer" className="hover:text-[#F97316] transition-colors">
-                      {t.footer.linkBuyerPlatform}
-                    </Link>
-                  </li>
-                  <li>
-                    <Link to="/supplier" className="hover:text-[#F97316] transition-colors">
-                      {t.footer.linkSupplierPlatform}
-                    </Link>
-                  </li>
-                </ul>
+            <div className="space-y-1.5">
+              <p className="font-bold uppercase tracking-wider text-[#F97316]">Platform</p>
+              <div className="flex flex-wrap gap-x-4 gap-y-1 text-slate-400">
+                <Link to="/login" className="hover:text-[#F97316]">Sign In</Link>
+                <Link to="/register?role=buyer" className="hover:text-[#F97316]">Buyer Account</Link>
+                <Link to="/register?role=supplier" className="hover:text-[#06B6D4]">Supplier Account</Link>
               </div>
+            </div>
 
-              <div className="space-y-2.5">
-                <p className="font-bold uppercase tracking-wider text-[#06B6D4]">
-                  {t.footer.colCapabilities}
-                </p>
-                <ul className={`space-y-2 ${mutedText}`}>
-                  <li>{t.footer.cap1}</li>
-                  <li>{t.footer.cap2}</li>
-                  <li>{t.footer.cap3}</li>
-                  <li className="inline-flex items-center gap-1.5">
-                    <Globe className="h-3.5 w-3.5 text-[#06B6D4]" />
-                    <span>{t.footer.cap4}</span>
-                  </li>
-                </ul>
-              </div>
-
-              <div className="space-y-2.5">
-                <p className="font-bold uppercase tracking-wider text-slate-400">
-                  {t.footer.colContact}
-                </p>
-                <p className={`font-medium ${isDay ? 'text-slate-800' : 'text-slate-200'}`}>
-                  {t.footer.hubCity}
-                </p>
-                <p className={`leading-relaxed ${mutedText}`}>
-                  {t.footer.hubNote}
-                </p>
-              </div>
+            <div className="flex flex-wrap items-center md:justify-end gap-2">
+              <span className="rounded-full border border-cyan-500/30 bg-cyan-500/10 px-3 py-1 font-mono-tech text-[10px] text-[#06B6D4]">
+                NAGPUR, MAHARASHTRA
+              </span>
+              <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 font-mono-tech text-[10px] text-[#22C98A]">
+                MIDC CORRIDORS
+              </span>
             </div>
           </div>
-
-          <div className="border-t border-current/10 pt-5 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
-            <p>{t.footer.copyright}</p>
-            <div className="flex items-center gap-4">
-              <Link to="/login" className="hover:text-[#F97316] transition-colors">
-                {t.nav.logIn}
-              </Link>
-              <Link to="/register" className="inline-flex items-center gap-1 font-semibold text-[#F97316] hover:underline">
-                <span>{t.nav.getStarted}</span>
-                <ArrowRight className="h-3 w-3" />
-              </Link>
-            </div>
-          </div>
-        </div>
-      </footer>
+        </footer>
+      </main>
     </div>
   );
 };

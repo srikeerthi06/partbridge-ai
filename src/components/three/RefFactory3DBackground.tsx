@@ -115,6 +115,40 @@ export const RefFactory3DBackground: React.FC = () => {
   }, [routeInfo.view, view3dOnly]);
 
   useEffect(() => {
+    const onLampControl = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ action?: 'toggle' | 'color'; color?: LampThemeKey }>).detail;
+      if (!detail) return;
+      if (detail.action === 'toggle') {
+        setLampOn((v) => !v);
+        lampSwingVelRef.current += (Math.random() > 0.5 ? 1 : -1) * 0.085;
+        lampCordPullRef.current = 0.45;
+      } else if (detail.action === 'color' && detail.color && detail.color in LAMP_THEMES) {
+        setLampColor(detail.color);
+        setLampOn(true);
+        lampSwingVelRef.current += 0.045;
+      }
+    };
+    window.addEventListener('pb-lamp-control', onLampControl);
+    return () => window.removeEventListener('pb-lamp-control', onLampControl);
+  }, []);
+
+  useEffect(() => {
+    const onFactoryControl = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ chapter?: number; xray?: boolean }>).detail;
+      if (!detail) return;
+      if (typeof detail.chapter === 'number') {
+        manualLockRef.current = true;
+        setChapter(Math.max(0, Math.min(3, detail.chapter)));
+      }
+      if (typeof detail.xray === 'boolean') {
+        setXray(detail.xray);
+      }
+    };
+    window.addEventListener('pb-factory-control', onFactoryControl);
+    return () => window.removeEventListener('pb-factory-control', onFactoryControl);
+  }, []);
+
+  useEffect(() => {
     document.body.classList.toggle('pb-view-3d-only', view3dOnly && routeInfo.view === 'landing');
     return () => {
       document.body.classList.remove('pb-view-3d-only');
@@ -826,7 +860,7 @@ export const RefFactory3DBackground: React.FC = () => {
       {routeInfo.view === 'landing' && (
         <div
           id="pb-3d-controller"
-          className="fixed bottom-4 left-4 flex flex-wrap items-center gap-1.5 rounded-2xl border border-white/15 bg-[#0A101E]/88 p-1.5 shadow-2xl backdrop-blur-xl"
+          className="fixed bottom-4 left-3 right-3 sm:left-4 sm:right-auto z-40 flex flex-wrap items-center gap-1.5 rounded-2xl border border-white/15 bg-[#0A101E]/88 p-1.5 shadow-2xl backdrop-blur-xl max-w-[calc(100vw-24px)]"
         >
           {CHAPTER_LABELS.map((label, idx) => (
             <button
@@ -865,42 +899,7 @@ export const RefFactory3DBackground: React.FC = () => {
         </div>
       )}
 
-      {routeInfo.view === 'login' && (
-        <div
-          id="pb-lamp-controller"
-          className="fixed bottom-4 left-4 flex flex-wrap items-center gap-1.5 rounded-2xl border border-white/15 bg-[#0A101E]/85 p-1.5 shadow-2xl backdrop-blur-xl"
-        >
-          <button
-            type="button"
-            onClick={() => {
-              setLampOn((v) => !v);
-              lampSwingVelRef.current += (Math.random() > 0.5 ? 1 : -1) * 0.085;
-              lampCordPullRef.current = 0.45;
-            }}
-            className="rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 font-mono text-[10px] font-bold text-[#F97316] cursor-pointer"
-          >
-            {lampOn ? 'Pull Lamp Cord (Dim)' : 'Pull Lamp Cord (On)'}
-          </button>
-          {(Object.keys(LAMP_THEMES) as LampThemeKey[]).map((key) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => {
-                setLampColor(key);
-                setLampOn(true);
-                lampSwingVelRef.current += 0.045;
-              }}
-              className={`rounded-xl border px-2.5 py-1.5 font-mono text-[10px] font-semibold cursor-pointer ${
-                lampColor === key
-                  ? 'border-white/40 bg-white/15 text-white'
-                  : 'border-white/10 bg-white/5 text-slate-300 hover:text-white'
-              }`}
-            >
-              {LAMP_THEMES[key].label}
-            </button>
-          ))}
-        </div>
-      )}
+      {routeInfo.view === 'login' && null}
     </>
   );
 };

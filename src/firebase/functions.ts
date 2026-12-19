@@ -225,6 +225,7 @@ export interface CatalogueSearchRequest {
 export interface CatalogueResult {
   listingId: string;
   companyName: string;
+  supplierName?: string;
   location: string;
   shopAddress?: string;
   city?: string | null;
@@ -240,6 +241,9 @@ export interface CatalogueResult {
   availability: "in_stock" | "limited" | "out_of_stock";
   leadTimeDays: number;
   verificationStatus: string;
+  callConsentEligible?: boolean;
+  callIneligibleReason?: string | null;
+  maskedPhone?: string | null;
   informationSource: "catalogue";
   matchReasons: string[];
   relevance: number;
@@ -365,6 +369,8 @@ export interface BuyerDeliveryAddressInput {
   pincode?: string;
   country?: string;
   formattedAddress?: string;
+  latitude?: number | null;
+  longitude?: number | null;
 }
 
 export interface BuyerDeliveryAddressRecord {
@@ -375,6 +381,8 @@ export interface BuyerDeliveryAddressRecord {
   pincode: string;
   country: string;
   formattedAddress: string;
+  latitude?: number | null;
+  longitude?: number | null;
 }
 
 export const updateMyBuyerAddress = async (data: BuyerDeliveryAddressInput) =>

@@ -223,7 +223,7 @@ test('Mocked Web Speech API: Marathi is primary default and Marathi/Hindi voices
   assert.equal(VOICE_LANGUAGES[0].shortLabel, 'मराठी');
   assert.deepEqual(
     VOICE_LANGUAGES.map((l) => l.code),
-    ['mr-IN', 'te-IN', 'en-IN', 'hi-IN'],
+    ['mr-IN', 'te-IN', 'en-IN', 'hi-IN', 'ta-IN', 'kn-IN', 'gu-IN', 'bn-IN', 'pa-IN'],
   );
 
   const env = makeFakeWindow();

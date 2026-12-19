@@ -42,13 +42,14 @@ export const InventoryPage: React.FC = () => {
   const [inventory, setInventory] = useState<InventoryItem[]>([]);
   const [loadingInventory, setLoadingInventory] = useState(true);
   const [loadError, setLoadError] = useState('');
+  const [saveError, setSaveError] = useState('');
 
   const refreshInventory = async () => {
     setLoadingInventory(true);
     setLoadError('');
     try {
       const result = await listSupplierInventory({ limit: 200 });
-      setInventory(result.records.filter((record) => record.status === 'active').map((record) => ({
+      setInventory(result.records.filter((record) => record.status !== 'archived').map((record) => ({
         id: record.id,
         productName: record.productName,
         partNumber: record.partNumber,
@@ -56,8 +57,8 @@ export const InventoryPage: React.FC = () => {
         category: record.category || 'General',
         description: record.specifications || '',
         specifications: record.specifications || '',
-        availableQuantity: record.quantity,
-        unitPrice: record.unitPrice,
+        availableQuantity: Number(record.quantity ?? 0),
+        unitPrice: Number(record.unitPrice ?? 0),
         currency: record.currency || 'INR',
         leadTimeDays: record.leadTimeDays ?? 0,
         minOrderQty: 1,
@@ -71,7 +72,9 @@ export const InventoryPage: React.FC = () => {
         lastUpdated: new Date(Number(record.updatedAt || Date.now())).toLocaleString(),
       })));
     } catch (error) {
-      setLoadError(error instanceof Error ? error.message : 'Unable to load private inventory.');
+      const msg = error instanceof Error ? error.message : 'Unable to load private inventory.';
+      console.error('InventoryPage listSupplierInventory error:', error);
+      setLoadError(msg);
     } finally {
       setLoadingInventory(false);
     }
@@ -159,10 +162,14 @@ export const InventoryPage: React.FC = () => {
         status: 'active',
       });
       await refreshInventory();
+      setSaveError('');
       showToast(editingItem ? `Updated ${form.partNumber} in secure inventory.` : `Added ${form.partNumber} to secure inventory.`);
       setModalOpen(false);
     } catch (error) {
-      showToast(error instanceof Error ? error.message : 'Unable to save inventory item.');
+      const msg = error instanceof Error ? error.message : 'Unable to save inventory item.';
+      console.error('InventoryPage upsertInventoryItem error:', error);
+      setSaveError(msg);
+      showToast(msg);
     }
   };
 
@@ -250,7 +257,8 @@ export const InventoryPage: React.FC = () => {
           <strong className="text-[#22C98A]">Private inventory:</strong> Only your company can see exact unit prices and stock counts. Public catalogue search displays availability status only.
         </p>
       </GlassCard>
-      {loadError && <p role="alert" className="text-xs text-rose-300">{loadError}</p>}
+      {loadError && <div role="alert" className="rounded-xl border border-rose-500/35 bg-rose-500/10 px-4 py-3 text-xs text-rose-200">{loadError}</div>}
+      {saveError && <div role="alert" className="rounded-xl border border-rose-500/35 bg-rose-500/10 px-4 py-3 text-xs text-rose-200">{saveError}</div>}
 
       {/* Search & Category Filter */}
       <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">

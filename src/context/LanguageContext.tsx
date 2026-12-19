@@ -1,7 +1,14 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useAuth } from './AuthContext';
 import { updateMyLanguagePreference } from '../firebase/functions';
-import { AppLanguage, DEFAULT_LANGUAGE, isAppLanguage, normalizeAppLanguage } from '../utils/languages';
+import {
+  AppLanguage,
+  DEFAULT_LANGUAGE,
+  isAppLanguage,
+  isBackendSupportedLanguage,
+  normalizeAppLanguage,
+} from '../utils/languages';
+import { translateUi } from '../utils/uiTranslations';
 
 const LANGUAGE_STORAGE_KEY = 'partbridge.preferredLanguage';
 
@@ -10,6 +17,7 @@ interface LanguageContextValue {
   savingLanguage: boolean;
   languageError: string | null;
   setLanguage: (nextLanguage: AppLanguage) => Promise<void>;
+  t: (key: string, fallback?: string) => string;
 }
 
 const LanguageContext = createContext<LanguageContextValue>({
@@ -17,24 +25,31 @@ const LanguageContext = createContext<LanguageContextValue>({
   savingLanguage: false,
   languageError: null,
   setLanguage: async () => {},
+  t: (key, fallback) => translateUi(DEFAULT_LANGUAGE, key, fallback),
 });
 
-function readStoredLanguage(): AppLanguage {
-  if (typeof window === 'undefined') return DEFAULT_LANGUAGE;
+function readStoredLanguage(): AppLanguage | null {
+  if (typeof window === 'undefined') return null;
   try {
     const raw = window.localStorage.getItem(LANGUAGE_STORAGE_KEY);
-    return isAppLanguage(raw) ? raw : DEFAULT_LANGUAGE;
+    return isAppLanguage(raw) ? raw : null;
   } catch {
-    return DEFAULT_LANGUAGE;
+    return null;
   }
 }
 
 export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { firebaseUser, profile } = useAuth();
-  const [language, setLanguageState] = useState<AppLanguage>(() => readStoredLanguage());
+  const [language, setLanguageState] = useState<AppLanguage>(() => readStoredLanguage() ?? DEFAULT_LANGUAGE);
   const [savingLanguage, setSavingLanguage] = useState(false);
   const [languageError, setLanguageError] = useState<string | null>(null);
   const hydratedUidRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.lang = language;
+    }
+  }, [language]);
 
   useEffect(() => {
     const uid = profile?.uid ?? null;
@@ -46,7 +61,9 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       return;
     }
     hydratedUidRef.current = uid;
-    const accountLang = normalizeAppLanguage(profile?.preferredLanguage, DEFAULT_LANGUAGE);
+    // Prefer an explicit localStorage selection (supports all 9 UI languages including ta/kn/gu/bn/pa).
+    const stored = readStoredLanguage();
+    const accountLang = stored ?? normalizeAppLanguage(profile?.preferredLanguage, DEFAULT_LANGUAGE);
     setLanguageState(accountLang);
     try {
       window.localStorage.setItem(LANGUAGE_STORAGE_KEY, accountLang);
@@ -58,7 +75,6 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const setLanguage = useCallback(
     async (nextRaw: AppLanguage) => {
       const next = normalizeAppLanguage(nextRaw, DEFAULT_LANGUAGE);
-      const previous = language;
       setLanguageState(next);
       setLanguageError(null);
       try {
@@ -66,29 +82,29 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       } catch {
         // Ignore storage errors.
       }
-      if (!firebaseUser) {
+      if (!firebaseUser || !isBackendSupportedLanguage(next)) {
         return;
       }
       setSavingLanguage(true);
       try {
         await updateMyLanguagePreference({ preferredLanguage: next });
       } catch {
-        setLanguageState(previous);
-        try {
-          window.localStorage.setItem(LANGUAGE_STORAGE_KEY, previous);
-        } catch {
-          // Ignore storage errors.
-        }
-        setLanguageError('Unable to save language preference to your account. Please try again.');
+        // Keep the user's selected UI language active in browser storage even if backend sync fails.
+        setLanguageError('Language switched locally. Could not sync preference to your account.');
       } finally {
         setSavingLanguage(false);
       }
     },
-    [firebaseUser, language],
+    [firebaseUser],
+  );
+
+  const t = useCallback(
+    (key: string, fallback?: string) => translateUi(language, key, fallback),
+    [language],
   );
 
   return (
-    <LanguageContext.Provider value={{ language, savingLanguage, languageError, setLanguage }}>
+    <LanguageContext.Provider value={{ language, savingLanguage, languageError, setLanguage, t }}>
       {children}
     </LanguageContext.Provider>
   );

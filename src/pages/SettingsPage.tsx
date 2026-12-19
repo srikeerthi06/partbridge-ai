@@ -1,5 +1,5 @@
 import React, { FormEvent, useEffect, useState } from 'react';
-import { User, PhoneCall, ShieldCheck, CheckCircle2, AlertCircle, Globe, MapPin } from 'lucide-react';
+import { User, PhoneCall, ShieldCheck, CheckCircle2, AlertCircle, Globe, MapPin, Crosshair, Loader2 } from 'lucide-react';
 import { DashboardLayout } from '../layouts/DashboardLayout';
 import { GlassCard } from '../components/GlassCard';
 import { NagpurMap } from '../components/NagpurMap';
@@ -12,6 +12,7 @@ import {
   NAGPUR_AREA_PRESETS,
   parseCoordinateInputs,
 } from '../utils/distance';
+import { reverseGeocodeCoordinates } from '../utils/reverseGeocode';
 import {
   getSupplierCallConsent,
   updateMySupplierLocation,
@@ -23,7 +24,7 @@ const POLICY_VERSION = '2026-stage10-v1';
 
 export const SettingsPage: React.FC = () => {
   const { profile, refreshProfile } = useAuth();
-  const { language, savingLanguage, languageError, setLanguage } = useLanguage();
+  const { language, savingLanguage, languageError, setLanguage, t } = useLanguage();
   const [consent, setConsent] = useState<SupplierCallConsentRecord | null>(null);
   const [optedIn, setOptedIn] = useState(false);
   const [preferredLanguage, setPreferredLanguage] = useState<AppLanguage>(DEFAULT_LANGUAGE);
@@ -40,6 +41,7 @@ export const SettingsPage: React.FC = () => {
   const [shopLat, setShopLat] = useState('');
   const [shopLng, setShopLng] = useState('');
   const [savingLocation, setSavingLocation] = useState(false);
+  const [detectingLocation, setDetectingLocation] = useState(false);
   const [locationMessage, setLocationMessage] = useState('');
   const [locationError, setLocationError] = useState('');
 
@@ -144,16 +146,57 @@ export const SettingsPage: React.FC = () => {
     }
   };
 
+  const applyGeoLookup = async (lat: number, lng: number) => {
+    try {
+      const addr = await reverseGeocodeCoordinates(lat, lng);
+      const assembled = [addr.place, addr.mandal].filter(Boolean).join(', ') || addr.formattedAddress;
+      if (assembled) setShopAddress(assembled);
+      if (addr.district) setShopCity(addr.district);
+      if (addr.state) setShopState(addr.state);
+    } catch {
+      // Keep coordinates even if reverse-geocoding fails.
+    }
+  };
+
+  const handleDetectShopLocation = () => {
+    setLocationError('');
+    setLocationMessage('');
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setLocationError('Browser geolocation is not supported on this device. Enter coordinates manually or pick on the map.');
+      return;
+    }
+    setDetectingLocation(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = Math.round(pos.coords.latitude * 1_000_000) / 1_000_000;
+        const lng = Math.round(pos.coords.longitude * 1_000_000) / 1_000_000;
+        setShopLat(String(lat));
+        setShopLng(String(lng));
+        setDetectingLocation(false);
+        void applyGeoLookup(lat, lng);
+      },
+      (err) => {
+        setLocationError(
+          err.code === err.PERMISSION_DENIED
+            ? 'Location permission was denied. Drop a pin on the map or enter coordinates manually.'
+            : 'Unable to detect your location right now. Please pick a pin on the map or enter manually.',
+        );
+        setDetectingLocation(false);
+      },
+      { enableHighAccuracy: false, timeout: 10_000, maximumAge: 60_000 },
+    );
+  };
+
   return (
-    <DashboardLayout title="Account Settings">
+    <DashboardLayout title={t('settings.title', 'Account Settings')}>
       <div>
-        <span className="text-[11px] font-mono-tech uppercase tracking-wider text-[#00D5FF]">Account information</span>
-        <h2 className="mt-0.5 text-2xl font-bold font-display text-[#F5F7FF]">Account Settings</h2>
+        <span className="text-[11px] font-mono-tech uppercase tracking-wider text-[#00D5FF]">{t('settings.title', 'Account Settings')}</span>
+        <h2 className="mt-0.5 text-2xl font-bold font-display text-[#F5F7FF]">{t('settings.title', 'Account Settings')}</h2>
       </div>
 
       <GlassCard className="max-w-2xl space-y-4 p-6">
         <h3 className="flex items-center gap-2 text-base font-bold text-[#F5F7FF]">
-          <User className="h-4 w-4 text-[#00D5FF]" /> Verified account profile
+          <User className="h-4 w-4 text-[#00D5FF]" /> {t('settings.profileHeading', 'Verified account profile')}
         </h3>
         <div className="space-y-3 rounded-xl border border-white/10 bg-[#0C1324] p-4 text-xs">
           <p><span className="text-[#9AA9C2]">Name:</span> {profile?.name || '—'}</p>
@@ -167,12 +210,12 @@ export const SettingsPage: React.FC = () => {
       <GlassCard className="max-w-2xl space-y-4 p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="flex items-center gap-2 text-base font-bold text-[#F5F7FF]">
-            <Globe className="h-4 w-4 text-[#00D5FF]" /> Preferred Language (मराठी Default)
+            <Globe className="h-4 w-4 text-[#00D5FF]" /> {t('settings.languageHeading', 'Preferred Language')}
           </h3>
-          {savingLanguage && <span className="text-[11px] text-[#00D5FF]">Saving…</span>}
+          {savingLanguage && <span className="text-[11px] text-[#00D5FF]">{t('supplier.saving', 'Saving…')}</span>}
         </div>
         <p className="text-xs leading-5 text-[#9AA9C2]">
-          Choose the language used by your Buyer or Supplier AI Agent and voice controls. Marathi (मराठी) is the default language and your choice is saved to your account.
+          {t('settings.languageSub', 'Choose the language used across the interface, AI agents, and voice controls. Saved automatically in your browser.')}
         </p>
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
           {LANGUAGE_OPTIONS.map((opt) => {
@@ -296,6 +339,24 @@ export const SettingsPage: React.FC = () => {
             </div>
 
             <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#9AA9C2]">
+              <button
+                type="button"
+                onClick={handleDetectShopLocation}
+                disabled={detectingLocation || savingLocation}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#06B6D4] px-2.5 py-1 text-[11px] font-bold text-slate-950 hover:bg-cyan-400 disabled:opacity-50 cursor-pointer"
+              >
+                {detectingLocation ? (
+                  <>
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    <span>Detecting…</span>
+                  </>
+                ) : (
+                  <>
+                    <Crosshair className="h-3 w-3" />
+                    <span>Use My Location</span>
+                  </>
+                )}
+              </button>
               <span>Nagpur areas:</span>
               {NAGPUR_AREA_PRESETS.map((preset) => (
                 <button
@@ -331,6 +392,7 @@ export const SettingsPage: React.FC = () => {
               onPickLocation={(coords) => {
                 setShopLat(String(coords.latitude));
                 setShopLng(String(coords.longitude));
+                void applyGeoLookup(coords.latitude, coords.longitude);
               }}
             />
 

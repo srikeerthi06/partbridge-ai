@@ -30,9 +30,15 @@ service cloud.firestore {
         && userDoc().data.role == 'buyer'
         && request.resource.data.buyerUid == request.auth.uid;
       allow update: if isActiveUser()
-        && userDoc().data.role == 'buyer'
-        && resource.data.buyerUid == request.auth.uid
-        && request.resource.data.buyerUid == resource.data.buyerUid;
+        && request.resource.data.buyerUid == resource.data.buyerUid
+        && (
+          (userDoc().data.role == 'buyer' && resource.data.buyerUid == request.auth.uid)
+          || (
+            userDoc().data.role == 'supplier'
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['status', 'supplierUid', 'supplierCompanyName', 'supplierNote', 'respondedAt', 'updatedAt'])
+          )
+        );
       allow delete: if false;
     }
 

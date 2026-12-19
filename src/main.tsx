@@ -1,4 +1,3 @@
-import "./styles/partbridge-ref-theme.css";
 import { RefFactory3DBackground } from './components/three/RefFactory3DBackground';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';

@@ -306,7 +306,7 @@ def update_my_buyer_address(*, caller_uid: str | None, data: Any) -> dict[str, A
     validate_request_size(data or {}, 4000)
     obj = validate_object(
         data or {},
-        ["place", "mandal", "district", "state", "pincode", "country", "formattedAddress"],
+        ["place", "mandal", "district", "state", "pincode", "country", "formattedAddress", "latitude", "longitude"],
     )
     place = optional_string(obj.get("place"), "place", 120) or ""
     mandal = optional_string(obj.get("mandal"), "mandal", 120) or ""
@@ -315,6 +315,7 @@ def update_my_buyer_address(*, caller_uid: str | None, data: Any) -> dict[str, A
     pincode = optional_string(obj.get("pincode"), "pincode", 16) or ""
     country = optional_string(obj.get("country"), "country", 80) or ""
     raw_formatted = optional_string(obj.get("formattedAddress"), "formattedAddress", 300) or ""
+    latitude, longitude = validate_geo_coordinates(obj.get("latitude"), obj.get("longitude"))
     assembled = ", ".join(p for p in (place, mandal, district, state, pincode, country) if p)
     formatted_address = raw_formatted or assembled
     if not formatted_address:
@@ -323,7 +324,7 @@ def update_my_buyer_address(*, caller_uid: str | None, data: Any) -> dict[str, A
             "Enter at least one confirmed address field before saving.",
         )
     consume_rate_limit(user.uid, user.role, "profile_update")
-    delivery_address = {
+    delivery_address: dict[str, Any] = {
         "place": place,
         "mandal": mandal,
         "district": district,
@@ -332,11 +333,17 @@ def update_my_buyer_address(*, caller_uid: str | None, data: Any) -> dict[str, A
         "country": country,
         "formattedAddress": formatted_address,
     }
-    core.get_db().collection("users").document(user.uid).update({
+    user_patch: dict[str, Any] = {
         "deliveryAddress": delivery_address,
         "location": formatted_address[:150],
         "updatedAt": core.server_timestamp(),
-    })
+    }
+    if latitude is not None and longitude is not None:
+        delivery_address["latitude"] = latitude
+        delivery_address["longitude"] = longitude
+        user_patch["latitude"] = latitude
+        user_patch["longitude"] = longitude
+    core.get_db().collection("users").document(user.uid).update(user_patch)
     write_audit_log(user, action="buyer.address_updated", resource_type="user_profile", resource_id=user.uid)
     return {"success": True, "deliveryAddress": delivery_address}
 

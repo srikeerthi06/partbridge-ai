@@ -16,7 +16,6 @@ import {
   Trash2,
 } from 'lucide-react';
 import { DashboardLayout } from '../layouts/DashboardLayout';
-import { AgentChat, type ExternalAgentPrompt } from '../components/AgentChat';
 import type { NetworkWorkflowStage } from '../components/AgentNetwork3D';
 
 const LazyAgentNetwork3D = lazy(() =>
@@ -35,7 +34,7 @@ import {
   type RealTestCallReadiness,
   type TenantRecord,
 } from '../firebase/functions';
-import { selectListingIdsForCalling } from '../utils/buyerCalling';
+import { selectListingIdsForCalling, maskPhoneDisplay } from '../utils/buyerCalling';
 import { useAuth } from '../context/AuthContext';
 import { useBuyerLocation } from '../context/BuyerLocationContext';
 import {
@@ -219,7 +218,6 @@ export const BuyerAgentPage: React.FC = () => {
   const [reviewBrand, setReviewBrand] = useState('');
   const [reviewKeywords, setReviewKeywords] = useState('');
   const [suggestionsApplied, setSuggestionsApplied] = useState(false);
-  const [agentPrompt, setAgentPrompt] = useState<ExternalAgentPrompt | null>(null);
   const [rfqModalOpen, setRfqModalOpen] = useState(false);
   const [callPrepSuppliers, setCallPrepSuppliers] = useState<PreparedCallSupplier[]>([]);
   const [callPrepLoading, setCallPrepLoading] = useState(false);
@@ -838,18 +836,11 @@ export const BuyerAgentPage: React.FC = () => {
 
   const handleAskBuyerAgentSearch = () => {
     if (!activeContext.modelNumber && !activeContext.partNumber && !activeContext.brand && !activeContext.description) {
-      setCatalogueMessage('Enter spare-part details before asking the Buyer AI Agent to search.');
+      setCatalogueMessage('Enter spare-part details before searching for suppliers.');
       return;
     }
-    const parts = [
-      'Please search the catalogue using these buyer-confirmed details (do not invent stock, prices, or compatibility):',
-      activeContext.modelNumber ? `Machine model: ${activeContext.modelNumber}` : '',
-      activeContext.partNumber ? `Part number: ${activeContext.partNumber}` : '',
-      activeContext.brand ? `Brand: ${activeContext.brand}` : '',
-      `Quantity needed: ${activeContext.quantity}`,
-      activeContext.description ? `Description / search terms: ${activeContext.description.slice(0, 400)}` : '',
-    ].filter(Boolean);
-    setAgentPrompt({ id: Date.now(), text: parts.join('\n') });
+    setConfirmedContext(activeContext);
+    void runCatalogueDiscovery(activeContext);
   };
 
   const openRfqReviewModal = () => {
@@ -1726,6 +1717,25 @@ export const BuyerAgentPage: React.FC = () => {
                       <span className="text-slate-500">Shop address:</span> {addr}
                     </div>
 
+                    <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                      <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 ${
+                        item.callConsentEligible
+                          ? 'border-emerald-400/35 bg-emerald-500/15 text-emerald-200'
+                          : 'border-amber-400/30 bg-amber-500/10 text-amber-200'
+                      }`}>
+                        <PhoneCall className="h-3 w-3" />
+                        {item.callConsentEligible ? 'AI Call Eligible' : 'Call Opt-In Pending'}
+                      </span>
+                      {item.maskedPhone && (
+                        <span className="font-mono-tech text-slate-300">
+                          Contact: {maskPhoneDisplay(item.maskedPhone)}
+                        </span>
+                      )}
+                      {item.supplierName && item.supplierName !== item.companyName && (
+                        <span className="text-slate-400">Contact person: {item.supplierName}</span>
+                      )}
+                    </div>
+
                     {item.compatibleModels.length > 0 && (
                       <div className="text-[11px] text-slate-300">
                         Compatible models: {item.compatibleModels.join(', ')} · Matched by {item.matchReasons.join(', ')}
@@ -1900,33 +1910,6 @@ export const BuyerAgentPage: React.FC = () => {
           </div>
         </form>
       </Modal>
-
-      <div className="mt-6">
-        <AgentChat
-          title="Buyer AI Agent"
-          externalPrompt={agentPrompt}
-          onApplyRequirement={(req) => {
-            const nextModel = req.modelNumber || modelNumber;
-            const nextPart = req.partNumber || partNumber;
-            const nextQty = req.quantity || quantity;
-            const nextDesc = req.description && !description.trim() ? req.description : description;
-            if (req.partNumber) setPartNumber(req.partNumber);
-            if (req.modelNumber) setModelNumber(req.modelNumber);
-            if (req.quantity) setQuantity(req.quantity);
-            if (req.description && !description.trim()) setDescription(req.description);
-            const nextContext: ConfirmedDiscoveryContext = {
-              modelNumber: nextModel.trim(),
-              partNumber: nextPart.trim(),
-              brand: brand.trim(),
-              quantity: nextQty,
-              description: nextDesc.trim(),
-            };
-            setConfirmedContext(nextContext);
-            void runCatalogueDiscovery(nextContext);
-            if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
-          }}
-        />
-      </div>
     </DashboardLayout>
   );
 };

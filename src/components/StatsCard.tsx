@@ -14,12 +14,12 @@ interface StatsCardProps {
 }
 
 const iconStyles = {
-  blue: 'bg-[#0B1220] text-[#94A3B8] border-white/[0.08]',
-  cyan: 'bg-[#0B1220] text-[#94A3B8] border-white/[0.08]',
-  violet: 'bg-[#0B1220] text-[#94A3B8] border-white/[0.08]',
-  emerald: 'bg-[#0B1220] text-[#94A3B8] border-white/[0.08]',
-  amber: 'bg-[#0B1220] text-[#94A3B8] border-white/[0.08]',
-  danger: 'bg-[#0B1220] text-[#FF5368] border-rose-500/25',
+  blue: 'bg-[#F97316]/15 text-[#F97316] border-[#F97316]/30',
+  cyan: 'bg-[#06B6D4]/15 text-[#06B6D4] border-[#06B6D4]/30',
+  violet: 'bg-violet-500/15 text-violet-300 border-violet-500/30',
+  emerald: 'bg-[#22C98A]/15 text-[#22C98A] border-[#22C98A]/30',
+  amber: 'bg-amber-500/15 text-amber-400 border-amber-500/30',
+  danger: 'bg-rose-500/15 text-[#FF5368] border-rose-500/30',
 };
 
 export const StatsCard: React.FC<StatsCardProps> = ({

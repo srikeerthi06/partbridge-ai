@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
@@ -13,13 +13,14 @@ import { signInWithEmailAndPassword } from 'firebase/auth';
 
 import { auth } from '../firebase/firebase';
 import { useAuth } from '../context/AuthContext';
-import { GlassCard } from '../components/GlassCard';
-
-const LazyAmbientIndustrialBackground3D = lazy(() =>
-  import('../components/three/AmbientIndustrialBackground3D').then((m) => ({
-    default: m.AmbientIndustrialBackground3D,
-  })),
-);
+import { useLanguage } from '../context/LanguageContext';
+import {
+  AuthTopBar,
+  LAMP_ACCENT_STYLES,
+  LampStageControls,
+  emitLampControl,
+  type LampAccentKey,
+} from '../components/LampStageControls';
 
 export const LoginPage: React.FC = () => {
   const [email, setEmail] = useState('');
@@ -27,8 +28,12 @@ export const LoginPage: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [loginRequested, setLoginRequested] = useState(false);
+  const [lampOn, setLampOn] = useState(true);
+  const [lampColor, setLampColor] = useState<LampAccentKey>('amber');
   const { firebaseUser, profile, loading: profileLoading, error: profileError } = useAuth();
+  const { t } = useLanguage();
   const navigate = useNavigate();
+  const accent = LAMP_ACCENT_STYLES[lampColor];
 
   useEffect(() => {
     if (!loginRequested) return;
@@ -94,125 +99,151 @@ export const LoginPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#070B16] bg-cyber-grid flex flex-col justify-center items-center p-4 relative overflow-hidden">
-      <Suspense fallback={null}>
-        <LazyAmbientIndustrialBackground3D variant="auth" />
-      </Suspense>
-      <div className="pointer-events-none absolute -top-28 left-1/3 w-96 h-96 rounded-full bg-[#397BFF]/20 blur-[120px]" />
+    <div className="min-h-screen relative z-10 flex items-center justify-center px-4 py-20 pb-24 bg-transparent">
+      <AuthTopBar />
 
-      <Link to="/" className="relative z-10 flex items-center gap-2.5 mb-8">
-        <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#397BFF] to-[#00D5FF] flex items-center justify-center shadow-[0_0_20px_rgba(0,213,255,0.4)]">
-          <Cpu className="w-5 h-5 text-white" />
-        </div>
+      <div className="mx-auto grid w-full max-w-6xl grid-cols-1 items-center gap-8 lg:grid-cols-2 lg:gap-14">
+        <LampStageControls
+          lampOn={lampOn}
+          lampColor={lampColor}
+          onToggleLamp={() => {
+            setLampOn((v) => !v);
+            emitLampControl('toggle');
+          }}
+          onSelectColor={(color) => {
+            setLampColor(color);
+            setLampOn(true);
+            emitLampControl('color', color);
+          }}
+        />
 
-        <span className="font-display font-bold text-xl text-[#F5F7FF]">
-          PARTBRIDGE <span className="text-[#00D5FF]">AI</span>
-        </span>
-      </Link>
-
-      <motion.div
-        initial={{ opacity: 0, y: 16 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="relative z-10 w-full max-w-md"
-      >
-        <GlassCard glowColor="cyan" className="p-7">
-          <div className="text-center mb-6">
-            <h1 className="text-2xl font-bold font-display text-[#F5F7FF]">
-              Sign In to Your Account
-            </h1>
-
-            <p className="text-xs text-[#9AA9C2] mt-1">
-              Access your PARTBRIDGE AI buyer or supplier workspace
-            </p>
-          </div>
-
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div>
-              <label className="block text-xs font-medium text-[#9AA9C2] mb-1.5">
-                Work Email
-              </label>
-
-              <input
-                type="email"
-                required
-                autoComplete="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="Enter your work email"
-                className="w-full rounded-xl border border-white/15 bg-[#0C1324] px-3.5 py-2.5 text-sm text-[#F5F7FF] focus:border-[#00D5FF] focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-[#9AA9C2] mb-1.5">
-                Password
-              </label>
-
-              <input
-                type="password"
-                required
-                autoComplete="current-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Enter your password"
-                className="w-full rounded-xl border border-white/15 bg-[#0C1324] px-3.5 py-2.5 text-sm text-[#F5F7FF] focus:border-[#00D5FF] focus:outline-none"
-              />
-            </div>
-
-            {error && (
+        <motion.div
+          initial={{ opacity: 0, y: 16 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="relative z-10 w-full max-w-md mx-auto lg:mx-0 lg:justify-self-end"
+        >
+          <div
+            className="pb-lamp-card rounded-3xl p-7 sm:p-8 transition-all duration-500"
+            style={{
+              opacity: lampOn ? 1 : 0.72,
+              borderColor: lampOn ? `rgba(${accent.rgb}, 0.45)` : 'rgba(255, 255, 255, 0.1)',
+              boxShadow: lampOn ? `0 0 56px rgba(${accent.rgb}, 0.18)` : 'none',
+            }}
+          >
+            <div className="flex items-center justify-center gap-2.5 mb-5">
               <div
-                role="alert"
-                className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-300"
+                className="w-9 h-9 rounded-xl flex items-center justify-center text-white transition-colors"
+                style={{ backgroundColor: accent.css }}
               >
-                {error}
+                <Cpu className="w-5 h-5" />
               </div>
-            )}
+              <span className="pb-brand-text font-display font-extrabold text-xl text-white">
+                PARTBRIDGE <span style={{ color: accent.css }}>AI</span>
+              </span>
+            </div>
 
-            <button
-              type="submit"
-              disabled={loading || loginRequested}
-              className="glow-button w-full inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#397BFF] to-[#00D5FF] py-3 text-sm font-semibold text-white cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
-            >
-              {loading || loginRequested ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  Verifying Account...
-                </>
-              ) : (
-                <>
-                  Sign In Securely
-                  <ArrowRight className="w-4 h-4" />
-                </>
+            <div className="text-center mb-6">
+              <h1 className="text-xl sm:text-2xl font-bold font-display text-white">
+                {t('auth.signInTitle', 'Sign In to Your Account')}
+              </h1>
+
+              <p className="text-xs text-slate-400 mt-1">
+                {t('auth.signInSubtitle', 'Access your PARTBRIDGE AI buyer or supplier workspace')}
+              </p>
+            </div>
+
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-slate-400 mb-1.5">
+                  {t('auth.workEmail', 'Work Email')}
+                </label>
+
+                <input
+                  type="email"
+                  required
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="Enter your work email"
+                  className="input-slate w-full px-3.5 py-2.5 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-400 mb-1.5">
+                  {t('auth.password', 'Password')}
+                </label>
+
+                <input
+                  type="password"
+                  required
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Enter your password"
+                  className="input-slate w-full px-3.5 py-2.5 text-sm"
+                />
+              </div>
+
+              {error && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-300"
+                >
+                  {error}
+                </div>
               )}
-            </button>
-          </form>
 
-          <div className="mt-5 rounded-xl border border-[#00D5FF]/20 bg-[#00D5FF]/5 p-3 flex items-start gap-2.5 text-xs text-[#9AA9C2]">
-            <Info className="w-4 h-4 shrink-0 mt-0.5 text-[#00D5FF]" />
-            <p>
-              Your workspace and permissions are determined by your
-              verified account profile. Buyer and Supplier access
-              cannot be selected manually during login.
-            </p>
+              <button
+                type="submit"
+                disabled={loading || loginRequested}
+                style={{ background: accent.gradient }}
+                className="glow-button w-full inline-flex items-center justify-center gap-2 rounded-xl py-3 text-sm font-bold text-white cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+              >
+                {loading || loginRequested ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    {t('auth.signingIn', 'Signing in…')}
+                  </>
+                ) : (
+                  <>
+                    {t('auth.signInBtn', 'Sign In')}
+                    <ArrowRight className="w-4 h-4" />
+                  </>
+                )}
+              </button>
+            </form>
+
+            <div className="mt-5 rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-3 flex items-start gap-2.5 text-xs text-slate-300">
+              <Info className="w-4 h-4 shrink-0 mt-0.5 text-[#06B6D4]" />
+              <p>
+                Your workspace and permissions are determined by your
+                verified account profile. Buyer and Supplier access
+                cannot be selected manually during login.
+              </p>
+            </div>
+
+            <div className="mt-5 flex items-center justify-between text-xs text-slate-400">
+              <span>{t('auth.noAccount', "Don't have an account?")}</span>
+
+              <Link
+                to="/register"
+                className="font-semibold hover:underline"
+                style={{ color: accent.css }}
+              >
+                {t('auth.createAccount', 'Create account')}
+              </Link>
+            </div>
+
+            <div className="mt-4 flex justify-center">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-[11px] font-medium text-emerald-300">
+                <ShieldCheck className="w-3.5 h-3.5" />
+                Protected Account Sign-In
+              </span>
+            </div>
           </div>
-
-          <div className="mt-5 flex items-center justify-between text-xs text-[#9AA9C2]">
-            <span>New to PARTBRIDGE AI?</span>
-
-            <Link
-              to="/register"
-              className="text-[#00D5FF] font-semibold hover:underline"
-            >
-              Create Account
-            </Link>
-          </div>
-        </GlassCard>
-
-        <div className="mt-4 flex items-center justify-center gap-2 text-[11px] text-[#9AA9C2]">
-          <ShieldCheck className="w-3.5 h-3.5 text-[#22C98A]" />
-          <span>Protected Account Sign-In</span>
-        </div>
-      </motion.div>
+        </motion.div>
+      </div>
     </div>
   );
 };

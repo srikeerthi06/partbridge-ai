@@ -33,6 +33,8 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
+    document.documentElement.classList.toggle('dark', theme === 'night');
+    document.body.classList.toggle('day-mode', theme === 'day');
     try {
       window.localStorage.setItem(THEME_STORAGE_KEY, theme);
     } catch {

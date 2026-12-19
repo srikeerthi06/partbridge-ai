@@ -91,6 +91,49 @@ def discover_suppliers_for_requirement(
                 entry["score"] += hits * 10
             entry["reasons"].add(reason)
 
+    # Case-insensitive partial substring fallback so valid supplier inventory matches
+    # partial part numbers, models, brands, or product names cleanly.
+    if len(found) < limit:
+        p_sub = p_code.lower()
+        m_sub = m_code.lower()
+        b_sub = b_code.lower()
+        kw_subs = [t.lower() for t in tokens]
+        for doc in query_where(col, "status", "==", "approved").limit(100).stream():
+            if doc.id in found:
+                continue
+            listing = doc.to_dict() or {}
+            if listing.get("status") != "approved" or listing.get("supplierUid") == buyer_uid:
+                continue
+            pn_norm = normalize_code(str(listing.get("partNumber") or listing.get("partNumberNorm") or "")).lower()
+            br_norm = normalize_code(str(listing.get("brand") or listing.get("brandNorm") or "")).lower()
+            models_raw = listing.get("compatibleModels") or listing.get("compatibleModelsNorm") or []
+            models_norm = [normalize_code(str(m)).lower() for m in models_raw if m]
+            haystack = " ".join([
+                str(listing.get("productName") or ""),
+                str(listing.get("partNumber") or ""),
+                str(listing.get("brand") or ""),
+                str(listing.get("category") or ""),
+                " ".join(str(m) for m in models_raw),
+            ]).lower()
+            score = 0
+            reasons: set[str] = set()
+            if p_sub and (p_sub in pn_norm or (pn_norm and pn_norm in p_sub) or p_sub in haystack):
+                score += 75
+                reasons.add("part_number_partial")
+            if m_sub and (any(m_sub in mn or (mn and mn in m_sub) for mn in models_norm) or m_sub in haystack):
+                score += 45
+                reasons.add("machine_model_partial")
+            if b_sub and (b_sub in br_norm or (br_norm and br_norm in b_sub) or b_sub in haystack):
+                score += 18
+                reasons.add("brand_partial")
+            if kw_subs:
+                hits = sum(1 for kw in kw_subs if kw in haystack)
+                if hits > 0:
+                    score += hits * 8
+                    reasons.add("keyword_partial")
+            if score > 0:
+                found[doc.id] = {"listing": listing, "score": score, "reasons": reasons}
+
     if not found:
         return []
 

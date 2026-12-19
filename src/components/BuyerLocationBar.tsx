@@ -14,6 +14,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { NAGPUR_AREA_PRESETS, parseCoordinateInputs } from '../utils/distance';
 import { formatStructuredAddress } from '../utils/reverseGeocode';
 import { SITE_UI_STRINGS } from '../utils/siteTranslations';
+import { NagpurMap } from './NagpurMap';
 
 interface BuyerLocationBarProps {
   compact?: boolean;
@@ -36,10 +37,11 @@ export const BuyerLocationBar: React.FC<BuyerLocationBarProps> = ({ compact = fa
     clearBuyerLocation,
   } = useBuyerLocation();
 
-  const { language } = useLanguage();
+  const { language, t: tr } = useLanguage();
   const t = SITE_UI_STRINGS[language] ?? SITE_UI_STRINGS['en-IN'];
 
   const [manualOpen, setManualOpen] = useState(false);
+  const [mapOpen, setMapOpen] = useState(false);
   const [addressEditorOpen, setAddressEditorOpen] = useState(false);
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const [selectedPresetId, setSelectedPresetId] = useState('sitabuldi');
@@ -199,7 +201,20 @@ export const BuyerLocationBar: React.FC<BuyerLocationBarProps> = ({ compact = fa
           <button
             type="button"
             onClick={() => {
+              setMapOpen((prev) => !prev);
+              setManualOpen(false);
+            }}
+            className="btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs cursor-pointer"
+          >
+            <MapPin className="h-3.5 w-3.5 text-[#F97316]" />
+            <span>{mapOpen ? tr('loc.hideMap', 'Hide Map') : tr('loc.pickOnMap', 'Pick on Map')}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
               setManualOpen((prev) => !prev);
+              setMapOpen(false);
               setAddressEditorOpen(false);
             }}
             className="btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs cursor-pointer"
@@ -258,6 +273,35 @@ export const BuyerLocationBar: React.FC<BuyerLocationBarProps> = ({ compact = fa
         <div className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200">
           <CheckCircle2 className="h-4 w-4 shrink-0" />
           <span>{addressSavedMessage}</span>
+        </div>
+      )}
+
+      {mapOpen && (
+        <div className="pb-subcard rounded-xl p-3 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#94A3B8]">
+            <span>Click on the OpenStreetMap map or drag the pin to set your delivery location.</span>
+            {buyerLocation && (
+              <span className="font-mono-tech text-[#F97316]">
+                {buyerLocation.latitude.toFixed(4)}, {buyerLocation.longitude.toFixed(4)}
+              </span>
+            )}
+          </div>
+          <NagpurMap
+            mode="picker"
+            heightClassName="h-60"
+            pickedLocation={buyerLocation ? { latitude: buyerLocation.latitude, longitude: buyerLocation.longitude } : null}
+            onPickLocation={(coords) => {
+              setLatInput(String(coords.latitude));
+              setLngInput(String(coords.longitude));
+              setManualLocation({
+                latitude: coords.latitude,
+                longitude: coords.longitude,
+                label: `Map Pin (${coords.latitude.toFixed(4)}, ${coords.longitude.toFixed(4)})`,
+                lookupAddress: true,
+              });
+              setAddressEditorOpen(true);
+            }}
+          />
         </div>
       )}
 

@@ -756,4 +756,60 @@ export const SITE_UI_STRINGS: Record<AppLanguage, SiteUiStrings> = {
       privacyInfoAria: 'स्थान गोपनीयता जानकारी',
     },
   },
+  'ta-IN': {} as SiteUiStrings,
+  'kn-IN': {} as SiteUiStrings,
+  'gu-IN': {} as SiteUiStrings,
+  'bn-IN': {} as SiteUiStrings,
+  'pa-IN': {} as SiteUiStrings,
 };
+
+function withEnglishFallback(overrides: Partial<{
+  nav: Partial<SiteUiStrings['nav']>;
+  hero: Partial<SiteUiStrings['hero']>;
+  buyerDashboard: Partial<SiteUiStrings['buyerDashboard']>;
+  locationBar: Partial<SiteUiStrings['locationBar']>;
+}>): SiteUiStrings {
+  const en = SITE_UI_STRINGS['en-IN'];
+  return {
+    ...en,
+    nav: { ...en.nav, ...overrides.nav },
+    hero: { ...en.hero, ...overrides.hero },
+    buyerDashboard: { ...en.buyerDashboard, ...overrides.buyerDashboard },
+    locationBar: { ...en.locationBar, ...overrides.locationBar },
+  };
+}
+
+SITE_UI_STRINGS['ta-IN'] = withEnglishFallback({
+  nav: { howItWorks: 'எப்படி செயல்படுகிறது', parts3d: '3D பாகங்கள்', categories: 'வகைகள்', liveNetwork: 'நேரலை நெட்வொர்க்', buyerSupplier: 'வாங்குபவர் & சப்ளையர்', logIn: 'உள்நுழைக', getStarted: 'தொடங்குக', openConsole: 'கன்சோல் திற' },
+  hero: { line1: 'தொழில்துறை உதிரி பாகங்கள்.', line2: 'ஜீரோ டவுன்டைம்.', ctaPrimary: 'தேடலைத் தொடங்கு →', ctaSecondary: '3D பாகங்கள்' },
+  buyerDashboard: { title: 'வாங்குபவர் டாஷ்போர்டு', overviewHeading: 'கொள்முதல் கண்ணோட்டம்', askAiButton: 'AI ஏஜென்ட் கேள்' },
+  locationBar: { useCurrentLocation: 'எனது இடத்தைப் பயன்படுத்து', clear: 'நீக்கு' },
+});
+
+SITE_UI_STRINGS['kn-IN'] = withEnglishFallback({
+  nav: { howItWorks: 'ಇದು ಹೇಗೆ ಕೆಲಸ ಮಾಡುತ್ತದೆ', parts3d: '3D ಭಾಗಗಳು', categories: 'ವರ್ಗಗಳು', liveNetwork: 'ಲೈವ್ ನೆಟ್‌ವರ್ಕ್', buyerSupplier: 'ಖರೀದಿದಾರ & ಪೂರೈಕೆದಾರ', logIn: 'ಲಾಗಿನ್', getStarted: 'ಪ್ರಾರಂಭಿಸಿ', openConsole: 'ಕನ್ಸೋಲ್ ತೆರೆಯಿರಿ' },
+  hero: { line1: 'ಕೈಗಾರಿಕಾ ಬಿಡಿ ಭಾಗಗಳು.', line2: 'ಜೀರೋ ಡೌನ್‌ಟೈಮ್.', ctaPrimary: 'ಸೋರ್ಸಿಂಗ್ ಪ್ರಾರಂಭಿಸಿ →', ctaSecondary: '3D ಭಾಗಗಳು' },
+  buyerDashboard: { title: 'ಖರೀದಿದಾರ ಡ್ಯಾಶ್‌ಬೋರ್ಡ್', overviewHeading: 'ಖರೀದಿ ಅವಲೋಕನ', askAiButton: 'AI ಏಜೆಂಟ್ ಕೇಳಿ' },
+  locationBar: { useCurrentLocation: 'ನನ್ನ ಸ್ಥಳವನ್ನು ಬಳಸಿ', clear: 'ತೆರವುಗೊಳಿಸಿ' },
+});
+
+SITE_UI_STRINGS['gu-IN'] = withEnglishFallback({
+  nav: { howItWorks: 'આ કેવી રીતે કામ કરે છે', parts3d: '3D પાર્ટ્સ', categories: 'શ્રેણીઓ', liveNetwork: 'લાઇવ નેટવર્ક', buyerSupplier: 'ખરીદદાર & સપ્લાયર', logIn: 'લોગ ઇન', getStarted: 'શરૂ કરો', openConsole: 'કન્સોલ ખોલો' },
+  hero: { line1: 'ઔદ્યોગિક સ્પેર પાર્ટ્સ.', line2: 'ઝીરો ડાઉનટાઇમ.', ctaPrimary: 'સોર્સિંગ શરૂ કરો →', ctaSecondary: '3D પાર્ટ્સ' },
+  buyerDashboard: { title: 'ખરીદદાર ડેશબોર્ડ', overviewHeading: 'ખરીદી સારાંશ', askAiButton: 'AI એજન્ટ પૂછો' },
+  locationBar: { useCurrentLocation: 'મારું સ્થાન વાપરો', clear: 'સાફ કરો' },
+});
+
+SITE_UI_STRINGS['bn-IN'] = withEnglishFallback({
+  nav: { howItWorks: 'কীভাবে কাজ করে', parts3d: '3D পার্টস', categories: 'বিভাগসমূহ', liveNetwork: 'লাইভ নেটওয়ার্ক', buyerSupplier: 'ক্রেতা ও সরবরাহকারী', logIn: 'লগ ইন', getStarted: 'শুরু করুন', openConsole: 'কনসোল খুলুন' },
+  hero: { line1: 'শিল্প স্পেয়ার পার্টস।', line2: 'জিরো ডাউনটাইম।', ctaPrimary: 'সোর্সিং শুরু করুন →', ctaSecondary: '3D পার্টস' },
+  buyerDashboard: { title: 'ক্রেতা ড্যাশবোর্ড', overviewHeading: 'ক্রয় ওভারভিউ', askAiButton: 'AI এজেন্ট জিজ্ঞাসা করুন' },
+  locationBar: { useCurrentLocation: 'আমার অবস্থান ব্যবহার করুন', clear: 'মুছুন' },
+});
+
+SITE_UI_STRINGS['pa-IN'] = withEnglishFallback({
+  nav: { howItWorks: 'ਇਹ ਕਿਵੇਂ ਕੰਮ ਕਰਦਾ ਹੈ', parts3d: '3D ਪਾਰਟਸ', categories: 'ਸ਼੍ਰੇਣੀਆਂ', liveNetwork: 'ਲਾਈਵ ਨੈੱਟਵਰਕ', buyerSupplier: 'ਖਰੀਦਦਾਰ ਅਤੇ ਸਪਲਾਇਰ', logIn: 'ਲੌਗ ਇਨ', getStarted: 'ਸ਼ੁਰੂ ਕਰੋ', openConsole: 'ਕੰਸੋਲ ਖੋਲ੍ਹੋ' },
+  hero: { line1: 'ਉਦਯੋਗਿਕ ਸਪੇਅਰ ਪਾਰਟਸ।', line2: 'ਜ਼ੀਰੋ ਡਾਊਨਟਾਈਮ।', ctaPrimary: 'ਸੋਰਸਿੰਗ ਸ਼ੁਰੂ ਕਰੋ →', ctaSecondary: '3D ਪਾਰਟਸ' },
+  buyerDashboard: { title: 'ਖਰੀਦਦਾਰ ਡੈਸ਼ਬੋਰਡ', overviewHeading: 'ਖਰੀਦ ਸੰਖੇਪ', askAiButton: 'AI ਏਜੰਟ ਪੁੱਛੋ' },
+  locationBar: { useCurrentLocation: 'ਮੇਰਾ ਟਿਕਾਣਾ ਵਰਤੋ', clear: 'ਸਾਫ਼ ਕਰੋ' },
+});

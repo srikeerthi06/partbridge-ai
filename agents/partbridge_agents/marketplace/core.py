@@ -785,6 +785,21 @@ def build_listing(item: dict[str, Any], supplier: dict[str, Any]) -> dict[str, A
     }
 
 
+def _mask_public_phone(raw_phone: Any) -> str | None:
+    if not isinstance(raw_phone, str):
+        return None
+    cleaned = raw_phone.strip()
+    if len(cleaned) < 4:
+        return None
+    digits = "".join(ch for ch in cleaned if ch.isdigit())
+    if len(digits) < 4:
+        return None
+    tail = digits[-4:]
+    if cleaned.startswith("+91") or (len(digits) == 12 and digits.startswith("91")):
+        return f"+91 ••••••{tail}"
+    return f"••••••{tail}"
+
+
 def public_listing_view(listing_id: str, listing: dict[str, Any], supplier: dict[str, Any] | None = None) -> dict[str, Any]:
     lat_raw = listing.get("latitude") if is_number(listing.get("latitude")) else (
         supplier.get("latitude") if supplier and is_number(supplier.get("latitude")) else None
@@ -799,9 +814,14 @@ def public_listing_view(listing_id: str, listing: dict[str, Any], supplier: dict
         or (listing.get("location") or "").strip()
         or ((supplier.get("location") or "").strip() if supplier else "")
     )
+    consent = derive_supplier_call_consent(supplier) if isinstance(supplier, dict) else {"eligible": False, "reason": "No opt-in consent recorded."}
+    masked_phone = _mask_public_phone(
+        (supplier.get("callPhone") or supplier.get("phone")) if isinstance(supplier, dict) else None
+    )
     return {
         "listingId": listing_id,
-        "companyName": listing.get("companyName", ""),
+        "companyName": listing.get("companyName") or (supplier.get("companyName") if supplier else "") or "",
+        "supplierName": (supplier.get("name") if supplier else "") or listing.get("companyName") or "",
         "location": listing.get("location") or (supplier.get("location") if supplier else "") or "",
         "shopAddress": shop_address,
         "city": listing.get("city") or (supplier.get("city") if supplier else None) or None,
@@ -817,6 +837,9 @@ def public_listing_view(listing_id: str, listing: dict[str, Any], supplier: dict
         "availability": listing.get("availability", "in_stock"),
         "leadTimeDays": listing.get("leadTimeDays", 0),
         "verificationStatus": listing.get("verificationStatus", "unverified"),
+        "callConsentEligible": bool(consent.get("eligible")),
+        "callIneligibleReason": consent.get("reason"),
+        "maskedPhone": masked_phone,
         "informationSource": "catalogue",
     }
 

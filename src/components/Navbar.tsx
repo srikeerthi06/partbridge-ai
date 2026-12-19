@@ -22,7 +22,7 @@ export const Navbar: React.FC = () => {
 
   const navItems = [
     { label: t.nav.howItWorks, href: '#how-it-works' },
-    { label: t.nav.parts3d, href: '#orbital-showcase' },
+    { label: t.nav.parts3d, href: '#bay-strip' },
     { label: t.nav.categories, href: '#categories' },
     { label: t.nav.liveNetwork, href: '#live-network' },
     { label: t.nav.buyerSupplier, href: '#buyer-supplier' },
@@ -32,7 +32,7 @@ export const Navbar: React.FC = () => {
     const onScroll = () => {
       setScrolled(window.scrollY > 20);
       if (location.pathname !== '/') return;
-      const anchorIds = ['hero', 'how-it-works', 'orbital-showcase', 'categories', 'buyer-supplier', 'live-network'];
+      const anchorIds = ['hero', 'how-it-works', 'bay-strip', 'categories', 'buyer-supplier', 'live-network'];
       let current = '#hero';
       const offset = window.scrollY + 180;
       for (const id of anchorIds) {
@@ -65,11 +65,11 @@ export const Navbar: React.FC = () => {
 
   const pillSurface = isDay
     ? scrolled
-      ? 'bg-white/88 border-slate-900/12 text-slate-900 shadow-lg'
-      : 'bg-white/78 border-slate-900/10 text-slate-900 shadow-md'
+      ? 'bg-white/90 border-slate-900/14 text-slate-900 shadow-lg'
+      : 'bg-white/82 border-slate-900/12 text-slate-900 shadow-md'
     : scrolled
-      ? 'bg-slate-900/82 border-white/12 text-white shadow-[0_14px_38px_rgba(0,0,0,0.55)]'
-      : 'bg-slate-900/68 border-white/10 text-white shadow-[0_8px_28px_rgba(0,0,0,0.35)]';
+      ? 'bg-[#0A101E]/88 border-white/14 text-white shadow-[0_14px_38px_rgba(0,0,0,0.55)]'
+      : 'bg-[#0A101E]/78 border-white/12 text-white shadow-[0_12px_36px_rgba(0,0,0,0.45)]';
 
   return (
     <header className="fixed top-0 inset-x-0 z-40 px-3 sm:px-6 pointer-events-none">

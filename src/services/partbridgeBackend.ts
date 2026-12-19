@@ -76,6 +76,23 @@ export async function createRfqAndQueueCall(input: {
   };
 }
 
+export async function respondToLiveRfq(input: {
+  rfqId: string;
+  status: "quoted" | "closed";
+  supplierUid: string;
+  supplierCompanyName?: string;
+  supplierNote?: string;
+}): Promise<void> {
+  await updateDoc(doc(db, "rfqs", input.rfqId), {
+    status: input.status,
+    supplierUid: input.supplierUid,
+    supplierCompanyName: input.supplierCompanyName || "",
+    supplierNote: input.supplierNote || "",
+    respondedAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+}
+
 export function subscribeSupplierRfqs(
   onUpdate: (items: RfqRecord[]) => void,
   onError?: (err: Error) => void

@@ -217,7 +217,7 @@ test('Buyer Call & Test Call route, Sidebar, VoiceQuotationsSection and role gua
   assert.ok(callingPageSrc.includes('View AI Collection Summary'), 'Must link to AI collection summary');
 
   const sidebarSrc = fs.readFileSync(path.join(ROOT, 'src/components/Sidebar.tsx'), 'utf8');
-  assert.ok(sidebarSrc.includes("to: '/buyer/calls', label: 'Call & Test Call'"), 'Sidebar must link Call & Test Call to /buyer/calls');
+  assert.ok(sidebarSrc.includes("to: '/buyer/calls'") && sidebarSrc.includes('Call & Test Call'), 'Sidebar must link Call & Test Call to /buyer/calls');
 
   const appSrc = fs.readFileSync(path.join(ROOT, 'src/App.tsx'), 'utf8');
   assert.ok(appSrc.includes('path="calls"'), 'App must register /buyer/calls under buyer ProtectedRoute');

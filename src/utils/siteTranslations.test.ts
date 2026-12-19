@@ -27,15 +27,14 @@ test('SITE_UI_STRINGS defines complete non-empty UI translations for all 4 India
   }
 });
 
-test('Landing Page, ThemeToggle, IntroLoader, Orbital Showcase, Radar & Buyer Dashboard satisfy invariants', () => {
+test('Landing Page, ThemeToggle, Navbar & Buyer Dashboard satisfy reference layout invariants', () => {
   const landingSrc = fs.readFileSync(path.join(ROOT, 'src/pages/LandingPage.tsx'), 'utf8');
-  assert.ok(landingSrc.includes('Hero3DWorld'), 'LandingPage must use unified full-screen Hero3DWorld');
-  assert.ok(landingSrc.includes('IntroLoader'), 'LandingPage must include session-aware IntroLoader');
-  assert.ok(landingSrc.includes('OrbitalPartsShowcase'), 'LandingPage must include OrbitalPartsShowcase');
-  assert.ok(landingSrc.includes('LiveSupplierRadar'), 'LandingPage must include LiveSupplierRadar');
+  assert.ok(landingSrc.includes('INDUSTRIAL SPARE PARTS.'), 'LandingPage must render bold reference headline');
   assert.ok(landingSrc.includes('text-[#F97316]'), 'Hero second line must use industrial amber #F97316');
-  assert.ok(landingSrc.includes('loading="lazy"'), 'Factory images must use lazy loading');
-  assert.ok(landingSrc.includes('/images/step-3-facility.jpg'), 'Must render verified local factory assets');
+  assert.ok(landingSrc.includes('pb-factory-control'), 'LandingPage must dispatch camera/bay focus controls to RefFactory3DBackground');
+  assert.ok(landingSrc.includes('Hingna MIDC') && landingSrc.includes('Butibori MIDC'), 'LandingPage must display Maharashtra hub radar');
+  assert.ok(!landingSrc.includes('OrbitalPartsShowcase'), 'LandingPage must not mount duplicate OrbitalPartsShowcase bearing model');
+  assert.ok(!landingSrc.includes('Hero3DWorld'), 'LandingPage must not mount duplicate Hero3DWorld canvas over RefFactory3DBackground');
 
   const navbarSrc = fs.readFileSync(path.join(ROOT, 'src/components/Navbar.tsx'), 'utf8');
   assert.ok(navbarSrc.includes('max-w-6xl') && navbarSrc.includes('rounded-full'), 'Navbar must use floating pill container');

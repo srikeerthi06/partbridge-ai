@@ -10,13 +10,13 @@ interface GlassCardProps {
 }
 
 const glowBorders: Record<NonNullable<GlassCardProps['glowColor']>, string> = {
-  blue: 'border-white/[0.08] hover:border-white/[0.16]',
-  cyan: 'border-white/[0.08] hover:border-[#38BDF8]/35',
-  violet: 'border-white/[0.08] hover:border-white/[0.16]',
-  emerald: 'border-white/[0.08] hover:border-emerald-500/35',
-  amber: 'border-white/[0.08] hover:border-amber-400/35',
+  blue: 'border-white/[0.09] hover:border-[#F97316]/35',
+  cyan: 'border-white/[0.09] hover:border-[#06B6D4]/45',
+  violet: 'border-white/[0.09] hover:border-violet-400/40',
+  emerald: 'border-white/[0.09] hover:border-emerald-500/40',
+  amber: 'border-white/[0.09] hover:border-[#F97316]/50',
   danger: 'border-rose-500/30 hover:border-rose-500/50',
-  none: 'border-white/[0.08] hover:border-white/[0.14]',
+  none: 'border-white/[0.09] hover:border-white/[0.16]',
 };
 
 export const GlassCard: React.FC<GlassCardProps> = ({
@@ -50,7 +50,7 @@ export const GlassCard: React.FC<GlassCardProps> = ({
       animate={tilt ? { rotateX: transform.rotateX, rotateY: transform.rotateY } : undefined}
       transition={{ type: 'spring', stiffness: 260, damping: 24 }}
       style={tilt ? { transformPerspective: 900 } : undefined}
-      className={`glass-card rounded-xl bg-[#111827] border transition-colors duration-200 shadow-sm ${glowBorders[glowColor]} ${
+      className={`glass-card rounded-2xl border transition-colors duration-200 shadow-lg ${glowBorders[glowColor]} ${
         onClick ? 'cursor-pointer' : ''
       } ${className}`}
     >

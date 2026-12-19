@@ -77,10 +77,10 @@ export const BuyerDashboard: React.FC = () => {
   return (
     <DashboardLayout title={t.buyerDashboard.title}>
       <div className="space-y-1">
-        <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#64748B]">
+        <p className="font-mono-tech text-[11px] uppercase tracking-[0.12em] text-[#F97316]">
           {profile?.companyName || 'Buyer Workspace'} · Authenticated Buyer
         </p>
-        <h2 className="text-2xl font-bold font-display text-[#F8FAFC]">
+        <h2 className="text-2xl sm:text-3xl font-extrabold font-display">
           {t.buyerDashboard.overviewHeading}
         </h2>
       </div>
@@ -122,45 +122,44 @@ export const BuyerDashboard: React.FC = () => {
             label={t.buyerDashboard.kpiEnquiries}
             value={metrics.enquiries}
             icon={ClipboardList}
+            accent="amber"
             helper={t.buyerDashboard.kpiEnquiriesHelper}
           />
           <StatsCard
             label={t.buyerDashboard.kpiSuppliers}
             value={metrics.suppliers}
             icon={Network}
+            accent="cyan"
             helper={t.buyerDashboard.kpiSuppliersHelper}
           />
           <StatsCard
             label={t.buyerDashboard.kpiQuotations}
             value={metrics.quotations}
             icon={FileText}
+            accent="amber"
             helper={t.buyerDashboard.kpiQuotationsHelper}
           />
           <StatsCard
             label={t.buyerDashboard.kpiOrders}
             value={metrics.orders}
             icon={ShoppingBag}
+            accent="emerald"
             helper={t.buyerDashboard.kpiOrdersHelper}
           />
         </div>
       )}
 
-      {/* Clean Buyer AI Agent Prompt Section (Full-Width Input + Photo + Single Ask AI Agent CTA) */}
-      <GlassCard glowColor="none" className="p-6 sm:p-8">
-        <div className="max-w-4xl space-y-5">
-          <div className="inline-flex items-center gap-2 rounded-md border border-white/[0.08] bg-[#0B1220] px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-[#38BDF8]">
+      {/* Clean Buyer AI Quick Sourcing Card */}
+      <GlassCard glowColor="amber" className="p-6 sm:p-7">
+        <div className="max-w-4xl space-y-4">
+          <div className="pb-subcard inline-flex items-center gap-2 rounded-lg px-2.5 py-1 font-mono-tech text-[10px] font-bold uppercase tracking-[0.08em] text-[#F97316]">
             <Bot className="w-3.5 h-3.5" />
             <span>BUYER AI ASSISTANT</span>
           </div>
 
-          <div className="space-y-1.5">
-            <h3 className="text-xl sm:text-2xl font-bold font-display text-[#F8FAFC]">
-              {t.buyerDashboard.agentHeading}
-            </h3>
-            <p className="text-sm text-[#94A3B8] leading-relaxed">
-              {t.buyerDashboard.agentDesc}
-            </p>
-          </div>
+          <h3 className="text-xl sm:text-2xl font-bold font-display">
+            {t.buyerDashboard.agentHeading}
+          </h3>
 
           <form onSubmit={handleStartEnquiry} className="space-y-3 pt-1">
             <input

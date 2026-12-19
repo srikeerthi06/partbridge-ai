@@ -220,6 +220,49 @@ def search_catalogue(*, caller_uid: str | None, data: Any) -> dict[str, Any]:
                 entry["score"] += hits * 10
             entry["reasons"].add(reason)
 
+    # Case-insensitive partial substring fallback so valid supplier inventory matches
+    # even when the buyer enters partial part numbers, models, brands, or product names.
+    if len(found) < limit:
+        p_sub = normalize_code(part_number).lower() if part_number else ""
+        m_sub = normalize_code(machine_model).lower() if machine_model else ""
+        b_sub = normalize_code(brand).lower() if brand else ""
+        kw_subs = [t.lower() for t in tokens]
+        for doc in query_where(col, "status", "==", "approved").limit(100).stream():
+            if doc.id in found:
+                continue
+            listing = doc.to_dict() or {}
+            if listing.get("status") != "approved" or listing.get("supplierUid") == user.uid:
+                continue
+            pn_norm = normalize_code(str(listing.get("partNumber") or listing.get("partNumberNorm") or "")).lower()
+            br_norm = normalize_code(str(listing.get("brand") or listing.get("brandNorm") or "")).lower()
+            models_raw = listing.get("compatibleModels") or listing.get("compatibleModelsNorm") or []
+            models_norm = [normalize_code(str(m)).lower() for m in models_raw if m]
+            haystack = " ".join([
+                str(listing.get("productName") or ""),
+                str(listing.get("partNumber") or ""),
+                str(listing.get("brand") or ""),
+                str(listing.get("category") or ""),
+                " ".join(str(m) for m in models_raw),
+            ]).lower()
+            score = 0
+            reasons: set[str] = set()
+            if p_sub and (p_sub in pn_norm or (pn_norm and pn_norm in p_sub) or p_sub in haystack):
+                score += 75
+                reasons.add("part_number_partial")
+            if m_sub and (any(m_sub in mn or (mn and mn in m_sub) for mn in models_norm) or m_sub in haystack):
+                score += 45
+                reasons.add("machine_model_partial")
+            if b_sub and (b_sub in br_norm or (br_norm and br_norm in b_sub) or b_sub in haystack):
+                score += 18
+                reasons.add("brand_partial")
+            if kw_subs:
+                hits = sum(1 for kw in kw_subs if kw in haystack)
+                if hits > 0:
+                    score += hits * 8
+                    reasons.add("keyword_partial")
+            if score > 0:
+                found[doc.id] = {"listing": listing, "score": score, "reasons": reasons}
+
     sup_uids = {e["listing"]["supplierUid"] for e in found.values()}
     active_suppliers = {uid: p for uid in sup_uids if (p := load_active_supplier(uid)) is not None}
 
@@ -802,7 +845,15 @@ def list_tenant_records(*, caller_uid: str | None, data: Any) -> dict[str, Any]:
 
     snaps = list(tenant_col(user.uid, kind).stream())
     records = [sanitize_record(d.id, d.to_dict() or {}) for d in snaps]
-    records.sort(key=lambda r: (r.get("createdAt") or r.get("requestDateMs") or 0), reverse=True)
+
+    def _sort_ts(rec: dict[str, Any]) -> float:
+        for k in ("createdAt", "requestDateMs", "updatedAt"):
+            v = rec.get(k)
+            if isinstance(v, (int, float)):
+                return float(v)
+        return 0.0
+
+    records.sort(key=_sort_ts, reverse=True)
     return {"success": True, "records": records[:limit]}
 
 
@@ -816,7 +867,15 @@ def list_supplier_inventory(*, caller_uid: str | None, data: Any = None) -> dict
 
     snaps = list(tenant_col(user.uid, "inventory").stream())
     records = [sanitize_record(d.id, d.to_dict() or {}) for d in snaps]
-    records.sort(key=lambda r: (r.get("updatedAt") or r.get("createdAt") or 0), reverse=True)
+
+    def _sort_ts(rec: dict[str, Any]) -> float:
+        for k in ("updatedAt", "createdAt"):
+            v = rec.get(k)
+            if isinstance(v, (int, float)):
+                return float(v)
+        return 0.0
+
+    records.sort(key=_sort_ts, reverse=True)
     return {"success": True, "records": records[:limit]}
 
 

@@ -35,6 +35,7 @@ import {
   getProcurementStatusMeta,
 } from '../utils/orderWorkflow';
 import { UserRole } from '../types';
+import { respondToLiveRfq, subscribeSupplierRfqs, type RfqRecord } from '../services/partbridgeBackend';
 import {
   approveOrderQuotation,
   authorizeOrderSupplierCalls,
@@ -207,7 +208,7 @@ export const QuotationsPage: React.FC<QuotationsPageProps> = ({ role, defaultTab
   const [searchParams, setSearchParams] = useSearchParams();
   const { profile } = useAuth();
   const { buyerLocation: buyerCoordinates, confirmedAddress } = useBuyerLocation();
-  const { language: preferredLanguage } = useLanguage();
+  const { language: preferredLanguage, t } = useLanguage();
   const [realTestReadiness, setRealTestReadiness] = useState<RealTestCallReadiness | null>(null);
   const [openSupTranscripts, setOpenSupTranscripts] = useState<Record<string, boolean>>({});
   const callPollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -216,6 +217,7 @@ export const QuotationsPage: React.FC<QuotationsPageProps> = ({ role, defaultTab
   const [orderStatusFilter, setOrderStatusFilter] = useState<string>('all');
   const [sortBy, setSortBy] = useState<SortKey>('lowest_price');
   const [records, setRecords] = useState<TenantRecord[]>([]);
+  const [liveRfqs, setLiveRfqs] = useState<RfqRecord[]>([]);
   const [voiceQuotations, setVoiceQuotations] = useState<BuyerVoiceQuotationRecord[]>([]);
   const [supplierInv, setSupplierInv] = useState<SupplierInvItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -234,6 +236,7 @@ export const QuotationsPage: React.FC<QuotationsPageProps> = ({ role, defaultTab
   const [newOrderDelivery, setNewOrderDelivery] = useState('');
   const [newOrderDesc, setNewOrderDesc] = useState('');
   const [newOrderAutoContact, setNewOrderAutoContact] = useState(false);
+  const [newOrderAutoCall, setNewOrderAutoCall] = useState(false);
   const [newOrderConfirmContact, setNewOrderConfirmContact] = useState(false);
   const [newOrderError, setNewOrderError] = useState('');
   const newOrderAttemptRef = useRef<{ fingerprint: string; key: string } | null>(null);
@@ -295,34 +298,56 @@ export const QuotationsPage: React.FC<QuotationsPageProps> = ({ role, defaultTab
     setError('');
     try {
       if (role === 'supplier') {
-        const [recRes, invRes] = await Promise.all([
+        const [recSettled, invSettled] = await Promise.allSettled([
           listTenantRecords({ kind: activeView, limit: 50 }),
           listSupplierInventory({ limit: 100 }),
         ]);
-        setRecords(recRes.records);
-        setSupplierInv(
-          invRes.records
-            .filter((item) => item.status === 'active')
-            .map((item) => ({
-              id: item.id,
-              itemId: typeof item.itemId === 'string' ? item.itemId : item.id,
-              partNumber: item.partNumber,
-              quantity: item.quantity,
-              unitPrice: item.unitPrice,
-              currency: item.currency || 'INR',
-              leadTimeDays: item.leadTimeDays,
-              activeQuotes: item.activeQuotes as SupplierInvItem['activeQuotes'],
-            })),
-        );
+        const errs: string[] = [];
+        if (recSettled.status === 'fulfilled') {
+          setRecords(recSettled.value.records);
+        } else {
+          console.error(`QuotationsPage listTenantRecords(${activeView}) failed:`, recSettled.reason);
+          errs.push(recSettled.reason instanceof Error ? recSettled.reason.message : `Unable to load ${activeView}.`);
+        }
+        if (invSettled.status === 'fulfilled') {
+          setSupplierInv(
+            invSettled.value.records
+              .filter((item) => item.status !== 'archived')
+              .map((item) => ({
+                id: item.id,
+                itemId: typeof item.itemId === 'string' ? item.itemId : item.id,
+                partNumber: item.partNumber,
+                quantity: Number(item.quantity ?? 0),
+                unitPrice: Number(item.unitPrice ?? 0),
+                currency: item.currency || 'INR',
+                leadTimeDays: item.leadTimeDays,
+                activeQuotes: item.activeQuotes as SupplierInvItem['activeQuotes'],
+              })),
+          );
+        } else {
+          console.error('QuotationsPage listSupplierInventory failed:', invSettled.reason);
+          errs.push(invSettled.reason instanceof Error ? invSettled.reason.message : 'Unable to load supplier inventory.');
+        }
+        if (errs.length > 0) setError(errs.join(' | '));
       } else {
-        const [result, voiceRes] = await Promise.all([
+        const [recSettled, voiceSettled] = await Promise.allSettled([
           listTenantRecords({ kind: activeView, limit: 50 }),
           activeView === 'quotations' ? listBuyerVoiceQuotations({ limit: 50 }) : Promise.resolve({ records: [] }),
         ]);
-        setRecords(result.records);
-        if (activeView === 'quotations') {
-          setVoiceQuotations(voiceRes.records);
+        const errs: string[] = [];
+        if (recSettled.status === 'fulfilled') {
+          setRecords(recSettled.value.records);
+        } else {
+          console.error(`QuotationsPage buyer listTenantRecords(${activeView}) failed:`, recSettled.reason);
+          errs.push(recSettled.reason instanceof Error ? recSettled.reason.message : `Unable to load ${activeView}.`);
         }
+        if (activeView === 'quotations' && voiceSettled.status === 'fulfilled') {
+          setVoiceQuotations(voiceSettled.value.records);
+        } else if (activeView === 'quotations' && voiceSettled.status === 'rejected') {
+          console.error('QuotationsPage listBuyerVoiceQuotations failed:', voiceSettled.reason);
+          errs.push(voiceSettled.reason instanceof Error ? voiceSettled.reason.message : 'Unable to load voice quotations.');
+        }
+        if (errs.length > 0) setError(errs.join(' | '));
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load commercial records.');
@@ -332,6 +357,40 @@ export const QuotationsPage: React.FC<QuotationsPageProps> = ({ role, defaultTab
   }, [activeView, role]);
 
   useEffect(() => { void refresh(); }, [refresh]);
+
+  useEffect(() => {
+    if (role !== 'supplier') return;
+    const unsubscribe = subscribeSupplierRfqs(
+      (rows) => setLiveRfqs(rows),
+      (err) => {
+        console.error('QuotationsPage subscribeSupplierRfqs failed:', err);
+        setError((prev) => prev || err.message || 'Unable to sync live open buyer RFQs.');
+      },
+    );
+    return () => unsubscribe();
+  }, [role]);
+
+  const handleLiveRfqResponse = async (rfq: RfqRecord, status: 'quoted' | 'closed') => {
+    if (!profile?.uid) return;
+    setBusyId(rfq.id);
+    setError('');
+    try {
+      await respondToLiveRfq({
+        rfqId: rfq.id,
+        status,
+        supplierUid: profile.uid,
+        supplierCompanyName: profile.companyName || profile.name || 'Supplier',
+        supplierNote: status === 'quoted' ? 'Marked available by supplier' : 'Declined by supplier',
+      });
+      notify(`Live RFQ "${rfq.partName || rfq.query}" marked ${status}.`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to update live RFQ.';
+      console.error('QuotationsPage handleLiveRfqResponse failed:', err);
+      setError(msg);
+    } finally {
+      setBusyId('');
+    }
+  };
 
   useEffect(() => {
     return () => {
@@ -667,6 +726,7 @@ export const QuotationsPage: React.FC<QuotationsPageProps> = ({ role, defaultTab
       (confirmedAddress?.formattedAddress || profile?.deliveryAddress?.formattedAddress || profile?.location || '').trim(),
     );
     setNewOrderAutoContact(false);
+    setNewOrderAutoCall(false);
     setNewOrderConfirmContact(false);
     setNewOrderError('');
     newOrderAttemptRef.current = null;
@@ -698,8 +758,8 @@ export const QuotationsPage: React.FC<QuotationsPageProps> = ({ role, defaultTab
       setNewOrderError('Delivery address is required.');
       return;
     }
-    if (newOrderAutoContact && !newOrderConfirmContact) {
-      setNewOrderError('Confirm authorization to send quotation requests to matched suppliers.');
+    if ((newOrderAutoContact || newOrderAutoCall) && !newOrderConfirmContact) {
+      setNewOrderError('Confirm authorization to contact matched suppliers.');
       return;
     }
 
@@ -738,8 +798,58 @@ export const QuotationsPage: React.FC<QuotationsPageProps> = ({ role, defaultTab
       });
       setNewOrderOpen(false);
       newOrderAttemptRef.current = null;
+      let callSummary = '';
+      if (newOrderAutoCall) {
+        const eligibleIds = (res.discoverySuppliers || [])
+          .filter((s) => s.callConsentEligible === true)
+          .map((s) => s.supplierMatchId)
+          .slice(0, 5);
+        if (eligibleIds.length === 0) {
+          callSummary = ' No matched suppliers have opted into AI voice calls yet.';
+        } else {
+          try {
+            const authRes = await authorizeOrderSupplierCalls({
+              idempotencyKey: crypto.randomUUID(),
+              orderId: res.orderId,
+              supplierMatchIds: eligibleIds,
+              language: preferredLanguage,
+              maxConcurrentCalls: 2,
+              buyerConfirmation: true,
+              recordingNoticeAcknowledged: true,
+              callMode: 'mock_demo',
+            });
+            const currentUser = auth.currentUser;
+            if (currentUser && HAS_API_ENDPOINT) {
+              const idToken = await currentUser.getIdToken();
+              const startRes = await fetch(`${AGENT_API_URL}/v1/calls/start`, {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  Authorization: `Bearer ${idToken}`,
+                },
+                body: JSON.stringify({ batch_id: authRes.batchId }),
+              });
+              if (startRes.ok) {
+                callSummary = ` AI voice outreach started (${authRes.calls.length} supplier call(s), mode: ${authRes.isDemoMode ? 'simulated' : authRes.mode}).`;
+                pollBatchUntilDone(authRes.batchId);
+              } else {
+                const payload = await startRes.json().catch(() => null);
+                const detail = payload && typeof payload === 'object'
+                  ? (payload as { detail?: string; message?: string }).detail
+                    || (payload as { message?: string }).message
+                  : '';
+                callSummary = ` Call dispatch status: ${formatAgentApiError(detail || startRes.statusText, 'Could not start call dispatch.')}`;
+              }
+            } else {
+              callSummary = ` Call batch ${authRes.batchId.slice(0, 8)} authorized (mode: ${authRes.isDemoMode ? 'simulated' : authRes.mode}).`;
+            }
+          } catch (callErr) {
+            callSummary = ` Call trigger skipped: ${callErr instanceof Error ? callErr.message : 'Unable to authorize calls.'}`;
+          }
+        }
+      }
       notify(
-        `Order request ${res.buyerOrderRef} submitted (${res.matchedSupplierCount} matching supplier(s)).`,
+        `Order request ${res.buyerOrderRef} submitted (${res.matchedSupplierCount} matching supplier(s)).${callSummary}`,
       );
       await refresh();
     } catch (err) {
@@ -1396,6 +1506,47 @@ export const QuotationsPage: React.FC<QuotationsPageProps> = ({ role, defaultTab
               {record.status === 'ordered' && <p className="text-xs text-[#22C98A]">An order has already been created from this quotation.</p>}
             </GlassCard>;
           })}
+          {role === 'supplier' && liveRfqs.length > 0 && (
+            <GlassCard className="lg:col-span-2 p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-[#F5F7FF]">Live Open Buyer RFQs ({liveRfqs.length})</h3>
+                <span className="text-[11px] font-mono-tech text-[#06B6D4]">REAL-TIME FIRESTORE</span>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {liveRfqs.slice(0, 12).map((rfq) => (
+                  <div key={rfq.id} className="pb-subcard rounded-xl p-3.5 text-xs space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-[#F5F7FF]">{rfq.partName || rfq.query}</span>
+                      <span className="rounded-full border border-cyan-400/30 bg-cyan-500/10 px-2 py-0.5 text-[10px] uppercase text-[#06B6D4]">{rfq.status}</span>
+                    </div>
+                    <p className="text-[11px] text-slate-400">
+                      Qty {rfq.quantity} · {rfq.buyerEmail || 'Buyer'}{rfq.hubAddress ? ` · ${rfq.hubAddress}` : ''}
+                    </p>
+                    {(rfq.status === 'open' || rfq.status === 'calling') && (
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          disabled={busyId === rfq.id}
+                          onClick={() => void handleLiveRfqResponse(rfq, 'quoted')}
+                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/20 border border-emerald-400/35 px-2.5 py-1 text-[10px] font-semibold text-emerald-200 cursor-pointer disabled:opacity-50"
+                        >
+                          <CheckCircle2 className="w-3 h-3" /> Available
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busyId === rfq.id}
+                          onClick={() => void handleLiveRfqResponse(rfq, 'closed')}
+                          className="inline-flex items-center gap-1 rounded-lg bg-rose-500/15 border border-rose-400/30 px-2.5 py-1 text-[10px] font-semibold text-rose-200 cursor-pointer disabled:opacity-50"
+                        >
+                          <XCircle className="w-3 h-3" /> Decline
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </GlassCard>
+          )}
           {filteredQuotes.length === 0 && <GlassCard className="lg:col-span-2 p-8 text-center"><FileText className="w-8 h-8 mx-auto text-[#00D5FF] mb-2"/><p className="text-sm text-[#F5F7FF]">No quotation records match this filter.</p><p className="text-xs text-[#9AA9C2] mt-1">Buyer: search the supplier catalogue and authorize quotation requests. Supplier: review incoming RFQs and issue stock-verified quotations.</p></GlassCard>}
         </div>
       ) : (
@@ -1712,7 +1863,7 @@ export const QuotationsPage: React.FC<QuotationsPageProps> = ({ role, defaultTab
           {orderRecords.length === 0 && (
             <GlassCard className="p-8 text-center">
               <ShoppingBag className="w-8 h-8 mx-auto text-[#00D5FF] mb-2" />
-              <p className="text-sm text-[#F5F7FF]">No orders match this filter.</p>
+              <p className="text-sm text-[#F5F7FF]">{t('orders.empty', 'No orders match this filter.')}</p>
               <p className="text-xs text-[#9AA9C2] mt-1">
                 {role === 'buyer'
                   ? 'Submit a New Order Request to discover matching Nagpur suppliers or confirm an issued quotation.'
@@ -1877,13 +2028,17 @@ export const QuotationsPage: React.FC<QuotationsPageProps> = ({ role, defaultTab
             <textarea required maxLength={3000} rows={3} value={newOrderDesc} onChange={(e) => setNewOrderDesc(e.target.value)} placeholder="Describe operating conditions, grade, or urgency" className="w-full rounded-xl border border-white/15 bg-[#070B16] px-3 py-2.5 text-[#F5F7FF]" />
           </div>
           <label className="flex items-start gap-2 rounded-xl border border-white/10 bg-[#0C1324] p-3 text-[#9AA9C2]">
-            <input type="checkbox" checked={newOrderAutoContact} onChange={(e) => { setNewOrderAutoContact(e.target.checked); if (!e.target.checked) setNewOrderConfirmContact(false); }} className="mt-0.5" />
+            <input type="checkbox" checked={newOrderAutoContact} onChange={(e) => { setNewOrderAutoContact(e.target.checked); if (!e.target.checked && !newOrderAutoCall) setNewOrderConfirmContact(false); }} className="mt-0.5" />
             <span>Also send formal quotation requests immediately to all discovered matching suppliers.</span>
           </label>
-          {newOrderAutoContact && (
+          <label className="flex items-start gap-2 rounded-xl border border-[#F97316]/25 bg-[#F97316]/5 p-3 text-[#F5F7FF]">
+            <input type="checkbox" checked={newOrderAutoCall} onChange={(e) => { setNewOrderAutoCall(e.target.checked); if (!e.target.checked && !newOrderAutoContact) setNewOrderConfirmContact(false); }} className="mt-0.5" />
+            <span>{t('orders.autoCallLabel', 'Automatically trigger AI voice call to call-eligible matched suppliers (uses configured call mode & logs call status on the order).')}</span>
+          </label>
+          {(newOrderAutoContact || newOrderAutoCall) && (
             <label className="flex items-start gap-2 rounded-xl border border-amber-400/30 bg-amber-400/10 p-3 text-amber-100">
               <input type="checkbox" checked={newOrderConfirmContact} onChange={(e) => setNewOrderConfirmContact(e.target.checked)} className="mt-0.5" />
-              <span>I explicitly authorize contacting matched suppliers with my requirement summary.</span>
+              <span>I explicitly authorize contacting matched suppliers with my requirement summary and recording call status.</span>
             </label>
           )}
           {newOrderError && <p role="alert" className="text-xs text-rose-300">{newOrderError}</p>}

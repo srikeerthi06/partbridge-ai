@@ -25,8 +25,8 @@ interface BuyerLocationContextValue {
   savingAddress: boolean;
   addressSavedMessage: string;
   requestCurrentLocation: () => void;
-  setManualLocation: (input: { latitude: number; longitude: number; label: string }) => void;
-  saveConfirmedAddress: (draft: Omit<StructuredAddress, 'formattedAddress'> & { formattedAddress?: string }) => Promise<StructuredAddress>;
+  setManualLocation: (input: { latitude: number; longitude: number; label: string; lookupAddress?: boolean }) => void;
+  saveConfirmedAddress: (draft: Omit<StructuredAddress, 'formattedAddress'> & { formattedAddress?: string; latitude?: number | null; longitude?: number | null }) => Promise<StructuredAddress>;
   clearBuyerLocation: () => void;
 }
 
@@ -73,6 +73,37 @@ export const BuyerLocationProvider: React.FC<{ children: React.ReactNode }> = ({
     }
     if (profile.deliveryAddress?.formattedAddress) {
       setConfirmedAddress(profile.deliveryAddress);
+    }
+    const savedDelivery = profile.deliveryAddress as unknown as
+      | { latitude?: unknown; longitude?: unknown }
+      | null
+      | undefined;
+    const savedLat =
+      typeof savedDelivery?.latitude === 'number'
+        ? savedDelivery.latitude
+        : typeof profile.latitude === 'number'
+          ? profile.latitude
+          : null;
+    const savedLng =
+      typeof savedDelivery?.longitude === 'number'
+        ? savedDelivery.longitude
+        : typeof profile.longitude === 'number'
+          ? profile.longitude
+          : null;
+    if (savedLat !== null && savedLng !== null && isValidCoordinatePair(savedLat, savedLng)) {
+      setBuyerLocation((prev) =>
+        prev ?? {
+          latitude: savedLat,
+          longitude: savedLng,
+          label:
+            profile.deliveryAddress?.place ||
+            profile.deliveryAddress?.formattedAddress ||
+            profile.location ||
+            'Saved Buyer Location',
+          source: 'manual',
+          updatedAtMs: Date.now(),
+        },
+      );
     }
   }, [profile]);
 
@@ -141,7 +172,7 @@ export const BuyerLocationProvider: React.FC<{ children: React.ReactNode }> = ({
   }, [lookupAddressForCoords]);
 
   const setManualLocation = useCallback(
-    (input: { latitude: number; longitude: number; label: string }) => {
+    (input: { latitude: number; longitude: number; label: string; lookupAddress?: boolean }) => {
       if (!isValidCoordinatePair(input.latitude, input.longitude)) {
         setGeoError('Enter valid latitude (-90 to 90) and longitude (-180 to 180).');
         return;
@@ -157,12 +188,15 @@ export const BuyerLocationProvider: React.FC<{ children: React.ReactNode }> = ({
         source: 'manual',
         updatedAtMs: Date.now(),
       });
+      if (input.lookupAddress) {
+        void lookupAddressForCoords(lat, lng);
+      }
     },
-    [],
+    [lookupAddressForCoords],
   );
 
   const saveConfirmedAddress = useCallback(
-    async (draft: Omit<StructuredAddress, 'formattedAddress'> & { formattedAddress?: string }) => {
+    async (draft: Omit<StructuredAddress, 'formattedAddress'> & { formattedAddress?: string; latitude?: number | null; longitude?: number | null }) => {
       const clean = {
         place: (draft.place || '').trim(),
         mandal: (draft.mandal || '').trim(),
@@ -176,17 +210,28 @@ export const BuyerLocationProvider: React.FC<{ children: React.ReactNode }> = ({
       if (!formattedAddress) {
         throw new Error('Enter at least your Place, District, State, or full address before confirming.');
       }
+      const lat =
+        typeof draft.latitude === 'number' && Number.isFinite(draft.latitude)
+          ? draft.latitude
+          : buyerLocation?.latitude ?? null;
+      const lng =
+        typeof draft.longitude === 'number' && Number.isFinite(draft.longitude)
+          ? draft.longitude
+          : buyerLocation?.longitude ?? null;
       const fullAddress: StructuredAddress = { ...clean, formattedAddress };
       setSavingAddress(true);
       setAddressError('');
       setAddressSavedMessage('');
       try {
         if (profile?.role === 'buyer') {
-          const res = await updateMyBuyerAddress(fullAddress);
+          const res = await updateMyBuyerAddress({
+            ...fullAddress,
+            ...(lat !== null && lng !== null ? { latitude: lat, longitude: lng } : {}),
+          });
           setConfirmedAddress(res.deliveryAddress);
           setResolvedAddress(res.deliveryAddress);
           await refreshProfile();
-          setAddressSavedMessage('Delivery address confirmed and saved to your buyer profile.');
+          setAddressSavedMessage('Delivery address & coordinates saved to your buyer profile.');
           return res.deliveryAddress;
         }
         setConfirmedAddress(fullAddress);
@@ -201,7 +246,7 @@ export const BuyerLocationProvider: React.FC<{ children: React.ReactNode }> = ({
         setSavingAddress(false);
       }
     },
-    [profile?.role, refreshProfile],
+    [profile?.role, refreshProfile, buyerLocation?.latitude, buyerLocation?.longitude],
   );
 
   const clearBuyerLocation = useCallback(() => {

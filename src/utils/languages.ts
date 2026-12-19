@@ -1,6 +1,17 @@
-export type AppLanguage = 'mr-IN' | 'te-IN' | 'en-IN' | 'hi-IN';
+export type AppLanguage =
+  | 'mr-IN'
+  | 'te-IN'
+  | 'en-IN'
+  | 'hi-IN'
+  | 'ta-IN'
+  | 'kn-IN'
+  | 'gu-IN'
+  | 'bn-IN'
+  | 'pa-IN';
 
 export const DEFAULT_LANGUAGE: AppLanguage = 'mr-IN';
+
+export type BackendAppLanguage = 'mr-IN' | 'te-IN' | 'en-IN' | 'hi-IN';
 
 export interface LanguageOption {
   code: AppLanguage;
@@ -11,34 +22,24 @@ export interface LanguageOption {
 }
 
 export const LANGUAGE_OPTIONS: readonly LanguageOption[] = [
-  {
-    code: 'mr-IN',
-    nativeLabel: 'मराठी',
-    englishLabel: 'Marathi',
-    shortTag: 'MR',
-    isPrimary: true,
-  },
-  {
-    code: 'te-IN',
-    nativeLabel: 'తెలుగు',
-    englishLabel: 'Telugu',
-    shortTag: 'TE',
-  },
-  {
-    code: 'en-IN',
-    nativeLabel: 'English',
-    englishLabel: 'English (India)',
-    shortTag: 'EN',
-  },
-  {
-    code: 'hi-IN',
-    nativeLabel: 'हिन्दी',
-    englishLabel: 'Hindi',
-    shortTag: 'HI',
-  },
+  { code: 'mr-IN', nativeLabel: 'मराठी', englishLabel: 'Marathi', shortTag: 'MR', isPrimary: true },
+  { code: 'te-IN', nativeLabel: 'తెలుగు', englishLabel: 'Telugu', shortTag: 'TE' },
+  { code: 'en-IN', nativeLabel: 'English', englishLabel: 'English (India)', shortTag: 'EN' },
+  { code: 'hi-IN', nativeLabel: 'हिन्दी', englishLabel: 'Hindi', shortTag: 'HI' },
+  { code: 'ta-IN', nativeLabel: 'தமிழ்', englishLabel: 'Tamil', shortTag: 'TA' },
+  { code: 'kn-IN', nativeLabel: 'ಕನ್ನಡ', englishLabel: 'Kannada', shortTag: 'KN' },
+  { code: 'gu-IN', nativeLabel: 'ગુજરાતી', englishLabel: 'Gujarati', shortTag: 'GU' },
+  { code: 'bn-IN', nativeLabel: 'বাংলা', englishLabel: 'Bengali', shortTag: 'BN' },
+  { code: 'pa-IN', nativeLabel: 'ਪੰਜਾਬੀ', englishLabel: 'Punjabi', shortTag: 'PA' },
 ] as const;
 
+const VALID_CODES = new Set<string>(LANGUAGE_OPTIONS.map((o) => o.code));
+
 export function isAppLanguage(value: unknown): value is AppLanguage {
+  return typeof value === 'string' && VALID_CODES.has(value);
+}
+
+export function isBackendSupportedLanguage(value: unknown): value is BackendAppLanguage {
   return value === 'mr-IN' || value === 'te-IN' || value === 'en-IN' || value === 'hi-IN';
 }
 
@@ -120,5 +121,75 @@ export const AGENT_LOCALIZED_STRINGS: Record<AppLanguage, AgentLocalizedStrings>
     ],
     reviewBeforeSendHint: 'भेजने से पहले आवाज़ से बने टेक्स्ट को जाँचें और सुधारें।',
     stopSpeakingLabel: 'बोलना रोकें',
+  },
+  'ta-IN': {
+    buyerPlaceholder: 'இயந்திர மாடல், பார்ட் எண் அல்லது கேள்வியைத் தமிழில் கேளுங்கள்...',
+    supplierPlaceholder: 'உங்கள் சரக்கு, ஸ்டாக் அல்லது கொட்டேஷன் கோரிக்கைகளைக் கேளுங்கள்...',
+    buyerQuickPrompts: [
+      'HAAS-VF2 க்கான 6205-2RS பேரிங் தேடவும்.',
+      'எனது கொட்டேஷன்கள் மற்றும் ஆர்டர்களைக் காட்டு.',
+    ],
+    supplierQuickPrompts: [
+      'எனது கிடைக்கக்கூடிய சரக்குகளைக் காட்டு.',
+      'குறைந்த ஸ்டாக் உள்ள பொருட்களைக் காட்டு.',
+    ],
+    reviewBeforeSendHint: 'அனுப்புவதற்கு முன் குரல் உரையைச் சரிபார்க்கவும்.',
+    stopSpeakingLabel: 'நிறுத்து',
+  },
+  'kn-IN': {
+    buyerPlaceholder: 'ಯಂತ್ರ ಮಾದರಿ, ಪಾರ್ಟ್ ಸಂಖ್ಯೆ ಅಥವಾ ಪ್ರಶ್ನೆಯನ್ನು ಕನ್ನಡದಲ್ಲಿ ಕೇಳಿ...',
+    supplierPlaceholder: 'ನಿಮ್ಮ ದಾಸ್ತಾನು, ಸ್ಟಾಕ್ ಅಥವಾ ಕೊಟೇಶನ್ ವಿನಂತಿಗಳ ಬಗ್ಗೆ ಕೇಳಿ...',
+    buyerQuickPrompts: [
+      'HAAS-VF2 ಗಾಗಿ 6205-2RS ಬೇರಿಂಗ್ ಹುಡುಕಿ.',
+      'ನನ್ನ ಕೊಟೇಶನ್‌ಗಳು ಮತ್ತು ಆರ್ಡರ್‌ಗಳನ್ನು ತೋರಿಸಿ.',
+    ],
+    supplierQuickPrompts: [
+      'ನನ್ನ ಲಭ್ಯವಿರುವ ದಾಸ್ತಾನು ತೋರಿಸಿ.',
+      'ಕಡಿಮೆ ಸ್ಟಾಕ್ ಇರುವ ವಸ್ತುಗಳನ್ನು ತೋರಿಸಿ.',
+    ],
+    reviewBeforeSendHint: 'ಕಳುಹಿಸುವ ಮೊದಲು ಧ್ವನಿ ಪಠ್ಯವನ್ನು ಪರಿಶೀಲಿಸಿ.',
+    stopSpeakingLabel: 'ನಿಲ್ಲಿಸಿ',
+  },
+  'gu-IN': {
+    buyerPlaceholder: 'મશીન મોડેલ, પાર્ટ નંબર અથવા પ્રશ્ન ગુજરાતીમાં પૂછો...',
+    supplierPlaceholder: 'તમારી ઇન્વેન્ટરી, સ્ટોક અથવા કોટેશન વિનંતીઓ વિશે પૂછો...',
+    buyerQuickPrompts: [
+      'HAAS-VF2 માટે 6205-2RS બેરિંગ શોધો.',
+      'મારા કોટેશન અને ઓર્ડર બતાવો.',
+    ],
+    supplierQuickPrompts: [
+      'મારી ઉપલબ્ધ ઇન્વેન્ટરી બતાવો.',
+      'ઓછા સ્ટોક વાળી વસ્તુઓ બતાવો.',
+    ],
+    reviewBeforeSendHint: 'મોકલતા પહેલા વૉઇસ ટેક્સ્ટ તપાસો.',
+    stopSpeakingLabel: 'બંધ કરો',
+  },
+  'bn-IN': {
+    buyerPlaceholder: 'মেশিন মডেল, পার্ট নম্বর বা প্রশ্ন বাংলায় জিজ্ঞাসা করুন...',
+    supplierPlaceholder: 'আপনার ইনভেন্টরি, স্টক বা কোটেশন অনুরোধ সম্পর্কে জিজ্ঞাসা করুন...',
+    buyerQuickPrompts: [
+      'HAAS-VF2 এর জন্য 6205-2RS বিয়ারিং খুঁজুন।',
+      'আমার কোটেশন ও অর্ডার দেখান।',
+    ],
+    supplierQuickPrompts: [
+      'আমার উপলব্ধ ইনভেন্টরি দেখান।',
+      'কম স্টক থাকা আইটেমগুলো দেখান।',
+    ],
+    reviewBeforeSendHint: 'পাঠানোর আগে ভয়েস টেক্সটটি যাচাই করুন।',
+    stopSpeakingLabel: 'থামান',
+  },
+  'pa-IN': {
+    buyerPlaceholder: 'ਮਸ਼ੀਨ ਮਾਡਲ, ਪਾਰਟ ਨੰਬਰ ਜਾਂ ਸਵਾਲ ਪੰਜਾਬੀ ਵਿੱਚ ਪੁੱਛੋ...',
+    supplierPlaceholder: 'ਆਪਣੀ ਇਨਵੈਂਟਰੀ, ਸਟਾਕ ਜਾਂ ਕੋਟੇਸ਼ਨ ਬੇਨਤੀਆਂ ਬਾਰੇ ਪੁੱਛੋ...',
+    buyerQuickPrompts: [
+      'HAAS-VF2 ਲਈ 6205-2RS ਬੇਅਰਿੰਗ ਲੱਭੋ।',
+      'ਮੇਰੇ ਕੋਟੇਸ਼ਨ ਅਤੇ ਆਰਡਰ ਦਿਖਾਓ।',
+    ],
+    supplierQuickPrompts: [
+      'ਮੇਰੀ ਉਪਲਬਧ ਇਨਵੈਂਟਰੀ ਦਿਖਾਓ।',
+      'ਘੱਟ ਸਟਾਕ ਵਾਲੀਆਂ ਚੀਜ਼ਾਂ ਦਿਖਾਓ।',
+    ],
+    reviewBeforeSendHint: 'ਭੇਜਣ ਤੋਂ ਪਹਿਲਾਂ ਵਾਇਸ ਟੈਕਸਟ ਦੀ ਜਾਂਚ ਕਰੋ।',
+    stopSpeakingLabel: 'ਰੋਕੋ',
   },
 };

@@ -1,4 +1,4 @@
-﻿import React, { Suspense, lazy, useState } from 'react';
+﻿import React, { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
@@ -20,8 +20,15 @@ import {
 import { auth } from '../firebase/firebase';
 import { requestAccountRegistration } from '../firebase/functions';
 import { UserRole } from '../types';
-import { GlassCard } from '../components/GlassCard';
 import { NagpurMap } from '../components/NagpurMap';
+import { useLanguage } from '../context/LanguageContext';
+import {
+  AuthTopBar,
+  LAMP_ACCENT_STYLES,
+  LampStageControls,
+  emitLampControl,
+  type LampAccentKey,
+} from '../components/LampStageControls';
 import {
   DEFAULT_SUPPLIER_CITY,
   DEFAULT_SUPPLIER_STATE,
@@ -29,13 +36,8 @@ import {
   parseCoordinateInputs,
 } from '../utils/distance';
 
-const LazyAmbientIndustrialBackground3D = lazy(() =>
-  import('../components/three/AmbientIndustrialBackground3D').then((m) => ({
-    default: m.AmbientIndustrialBackground3D,
-  })),
-);
-
 export const RegisterPage: React.FC = () => {
+  const { t } = useLanguage();
   const [params] = useSearchParams();
   const initialRole: UserRole =
     params.get('role') === 'supplier' ? 'supplier' : 'buyer';
@@ -60,8 +62,11 @@ export const RegisterPage: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [lampOn, setLampOn] = useState(true);
+  const [lampColor, setLampColor] = useState<LampAccentKey>(initialRole === 'supplier' ? 'cyan' : 'amber');
 
   const navigate = useNavigate();
+  const accent = LAMP_ACCENT_STYLES[lampColor];
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -198,66 +203,96 @@ export const RegisterPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#070B16] bg-cyber-grid flex flex-col justify-center items-center py-10 px-4 relative overflow-hidden">
-      <Suspense fallback={null}>
-        <LazyAmbientIndustrialBackground3D variant="auth" />
-      </Suspense>
-      <Link to="/" className="relative z-10 flex items-center gap-2.5 mb-6">
-        <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#397BFF] to-[#00D5FF] flex items-center justify-center">
-          <Cpu className="w-5 h-5 text-white" />
+    <div className="min-h-screen relative z-10 flex items-center justify-center py-20 pb-24 px-4 bg-transparent">
+      <AuthTopBar />
+
+      <div className="mx-auto grid w-full max-w-6xl grid-cols-1 items-center gap-8 lg:grid-cols-12 lg:gap-10">
+        <div className="lg:col-span-5">
+          <LampStageControls
+            lampOn={lampOn}
+            lampColor={lampColor}
+            onToggleLamp={() => {
+              setLampOn((v) => !v);
+              emitLampControl('toggle');
+            }}
+            onSelectColor={(color) => {
+              setLampColor(color);
+              setLampOn(true);
+              emitLampControl('color', color);
+            }}
+          />
         </div>
 
-        <span className="font-display font-bold text-xl text-[#F5F7FF]">
-          PARTBRIDGE <span className="text-[#00D5FF]">AI</span>
-        </span>
-      </Link>
-
-      <motion.div
-        initial={{ opacity: 0, y: 16 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="relative z-10 w-full max-w-xl"
-      >
-        <GlassCard
-          glowColor={role === 'buyer' ? 'cyan' : 'violet'}
-          className="p-7"
+        <motion.div
+          initial={{ opacity: 0, y: 16 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="relative z-10 w-full max-w-xl mx-auto lg:col-span-7 lg:justify-self-end"
         >
-          <div className="text-center mb-6">
-            <h1 className="text-2xl font-bold font-display text-[#F5F7FF]">
-              Onboard to PARTBRIDGE AI
-            </h1>
+          <div
+            className="pb-lamp-card rounded-3xl p-6 sm:p-7 transition-all duration-500"
+            style={{
+              opacity: lampOn ? 1 : 0.72,
+              borderColor: lampOn ? `rgba(${accent.rgb}, 0.45)` : 'rgba(255, 255, 255, 0.1)',
+              boxShadow: lampOn ? `0 0 56px rgba(${accent.rgb}, 0.18)` : 'none',
+            }}
+          >
+            <div className="flex items-center justify-center gap-2.5 mb-5">
+              <div
+                className="w-9 h-9 rounded-xl flex items-center justify-center text-white transition-colors"
+                style={{ backgroundColor: accent.css }}
+              >
+                <Cpu className="w-5 h-5" />
+              </div>
+              <span className="pb-brand-text font-display font-extrabold text-xl text-white">
+                PARTBRIDGE <span style={{ color: accent.css }}>AI</span>
+              </span>
+            </div>
 
-            <p className="text-xs text-[#9AA9C2] mt-1">
-              Create your Buyer or Supplier account
-            </p>
-          </div>
+            <div className="text-center mb-6">
+              <h1 className="text-xl sm:text-2xl font-bold font-display text-white">
+                {t('auth.registerTitle', 'Create Your Account')}
+              </h1>
 
-          <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[#0C1324] border border-white/10 mb-6">
-            <button
-              type="button"
-              disabled={loading}
-              onClick={() => setRole('buyer')}
-              className={`flex items-center justify-center gap-2 rounded-lg py-2.5 text-xs font-semibold transition-all cursor-pointer ${
-                role === 'buyer'
-                  ? 'bg-[#397BFF] text-white'
-                  : 'text-[#9AA9C2] hover:text-white'
-              }`}
-            >
-              <Bot className="w-4 h-4" />
-              Register as Buyer
-            </button>
+              <p className="text-xs text-slate-400 mt-1">
+                {t('auth.registerSubtitle', 'Join PARTBRIDGE AI as a buyer or verified supplier')}
+              </p>
+            </div>
 
-            <button
-              type="button"
-              disabled={loading}
-              onClick={() => setRole('supplier')}
-              className={`flex items-center justify-center gap-2 rounded-lg py-2.5 text-xs font-semibold transition-all cursor-pointer ${
-                role === 'supplier'
-                  ? 'bg-[#875BFF] text-white'
-                  : 'text-[#9AA9C2] hover:text-white'
-              }`}
-            >
-              <Factory className="w-4 h-4" />
-              Register as Supplier
+            <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[#080C16]/75 border border-white/10 mb-6">
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => {
+                  setRole('buyer');
+                  setLampColor('amber');
+                  emitLampControl('color', 'amber');
+                }}
+                className={`flex items-center justify-center gap-2 rounded-lg py-2.5 text-xs font-semibold transition-all cursor-pointer ${
+                  role === 'buyer'
+                    ? 'bg-[#F97316] text-white'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <Bot className="w-4 h-4" />
+                Register as Buyer
+              </button>
+
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => {
+                  setRole('supplier');
+                  setLampColor('cyan');
+                  emitLampControl('color', 'cyan');
+                }}
+                className={`flex items-center justify-center gap-2 rounded-lg py-2.5 text-xs font-semibold transition-all cursor-pointer ${
+                  role === 'supplier'
+                    ? 'bg-[#06B6D4] text-slate-950 font-bold'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <Factory className="w-4 h-4" />
+                Register as Supplier
             </button>
           </div>
 
@@ -553,7 +588,8 @@ export const RegisterPage: React.FC = () => {
               <button
                 type="submit"
                 disabled={loading || !!success}
-                className="glow-button w-full inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#397BFF] to-[#00D5FF] py-3 text-sm font-semibold text-white cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                style={{ background: accent.gradient }}
+                className="glow-button w-full inline-flex items-center justify-center gap-2 rounded-xl py-3 text-sm font-bold text-white cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 {loading ? (
                   <>
@@ -570,25 +606,27 @@ export const RegisterPage: React.FC = () => {
             </div>
           </form>
 
-          <div className="mt-5 rounded-xl border border-[#00D5FF]/20 bg-[#00D5FF]/5 p-3 flex items-start gap-2.5 text-xs text-[#9AA9C2]">
-            <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-[#00D5FF]" />
+          <div className="mt-5 rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-3 flex items-start gap-2.5 text-xs text-slate-300">
+            <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-[#06B6D4]" />
             <p>
               Your account profile is created and verified automatically. Your buyer or supplier access is applied at sign-in.
             </p>
           </div>
 
-          <div className="mt-4 flex items-center justify-between text-xs text-[#9AA9C2]">
+          <div className="mt-4 flex items-center justify-between text-xs text-slate-400">
             <span>Already registered?</span>
 
             <Link
               to="/login"
-              className="text-[#00D5FF] font-semibold hover:underline"
+              className="font-semibold hover:underline"
+              style={{ color: accent.css }}
             >
               Sign in here
             </Link>
           </div>
-        </GlassCard>
-      </motion.div>
+          </div>
+        </motion.div>
+      </div>
     </div>
   );
 };
