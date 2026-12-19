@@ -36,19 +36,34 @@ if (requiredConfig.some((value) => !value)) {
 
 const app = initializeApp(firebaseConfig);
 
-const siteKey = import.meta.env.VITE_RECAPTCHA_ENTERPRISE_SITE_KEY;
+const rawSiteKey = (import.meta.env.VITE_RECAPTCHA_ENTERPRISE_SITE_KEY || "").trim();
+const appCheckFlag = (import.meta.env.VITE_ENABLE_APP_CHECK || "").trim().toLowerCase();
+const looksPlaceholderKey =
+  !rawSiteKey ||
+  rawSiteKey.toLowerCase().startsWith("your-") ||
+  rawSiteKey.toLowerCase().startsWith("replace-");
 
-if (!import.meta.env.DEV && !siteKey) {
-  throw new Error("App Check Site Key is missing.");
-}
-
-// App Check is initialized in production only.
-// Local emulator testing does not require production App Check.
-if (!import.meta.env.DEV && siteKey) {
-  initializeAppCheck(app, {
-    provider: new ReCaptchaEnterpriseProvider(siteKey),
-    isTokenAutoRefreshEnabled: true,
-  });
+// Initialize App Check in production only when a valid reCAPTCHA Enterprise site key
+// is present and not explicitly disabled (VITE_ENABLE_APP_CHECK=false).
+// Never throw hard on missing/invalid App Check so Firestore/profile loading isn't stalled.
+if (!import.meta.env.DEV && appCheckFlag !== "false") {
+  if (looksPlaceholderKey) {
+    console.warn(
+      "[PARTBRIDGE] App Check skipped: VITE_RECAPTCHA_ENTERPRISE_SITE_KEY is missing or placeholder."
+    );
+  } else {
+    try {
+      initializeAppCheck(app, {
+        provider: new ReCaptchaEnterpriseProvider(rawSiteKey),
+        isTokenAutoRefreshEnabled: true,
+      });
+    } catch (err) {
+      console.warn(
+        "[PARTBRIDGE] App Check initialization failed; continuing without App Check.",
+        err
+      );
+    }
+  }
 }
 
 export const auth = getAuth(app);

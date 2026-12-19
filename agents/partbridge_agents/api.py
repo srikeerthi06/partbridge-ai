@@ -88,20 +88,37 @@ if _raw_storage_emu and not os.getenv("STORAGE_EMULATOR_HOST"):
         else f"http://{_raw_storage_emu}"
     )
 
+_CREDENTIAL_SOURCE = "unknown"
+
+
 def _load_firebase_credential():
     """Resolve Firebase Admin credentials from env JSON, ADC/Secret File, or emulator fallback."""
+    global _CREDENTIAL_SOURCE
     raw_sa = os.getenv("FIREBASE_SERVICE_ACCOUNT_JSON", "").strip()
     if raw_sa:
         try:
             from firebase_admin import credentials as firebase_credentials
+            _CREDENTIAL_SOURCE = "FIREBASE_SERVICE_ACCOUNT_JSON"
             return firebase_credentials.Certificate(json.loads(raw_sa))
         except Exception as exc:
+            _CREDENTIAL_SOURCE = "invalid_service_account_json"
+            logger.error("Invalid FIREBASE_SERVICE_ACCOUNT_JSON configuration: %s", type(exc).__name__)
             raise RuntimeError("Invalid FIREBASE_SERVICE_ACCOUNT_JSON configuration.") from exc
+    gac_path = os.getenv("GOOGLE_APPLICATION_CREDENTIALS", "").strip()
+    if gac_path and not os.path.exists(gac_path):
+        logger.error("GOOGLE_APPLICATION_CREDENTIALS file not found at configured path.")
     try:
         cred, _ = google_auth_default()
+        _CREDENTIAL_SOURCE = "GOOGLE_APPLICATION_CREDENTIALS" if gac_path else "ADC"
         return cred
     except Exception:
         # Local development/emulator can verify signed ID tokens without Admin API access.
+        _CREDENTIAL_SOURCE = "anonymous_fallback"
+        if not os.getenv("FIREBASE_AUTH_EMULATOR_HOST"):
+            logger.warning(
+                "Firebase Admin initialized with AnonymousCredentials (no FIREBASE_SERVICE_ACCOUNT_JSON or ADC). "
+                "Production token revocation checks and Firestore Admin calls will fail until credentials are configured."
+            )
         return AnonymousCredentials()
 
 
@@ -327,8 +344,35 @@ def _verify_request_token_claims(authorization: str | None) -> tuple[str, str | 
         uid = decoded.get("uid") or decoded.get("sub")
         if not uid:
             raise ValueError("missing uid")
-    except Exception:
-        raise HTTPException(status_code=401, detail="Your sign-in session is invalid or expired.")
+    except HTTPException:
+        raise
+    except Exception as exc:
+        err_name = type(exc).__name__
+        err_msg = str(exc)
+        logger.warning("verify_id_token failed (%s, cred=%s): %s", err_name, _CREDENTIAL_SOURCE, err_msg[:200])
+        if (
+            err_name in ("DefaultCredentialsError", "RefreshError", "PermissionDenied")
+            or "credential" in err_msg.lower()
+            or "insufficient permission" in err_msg.lower()
+            or (_CHECK_REVOKED_TOKENS and _CREDENTIAL_SOURCE == "anonymous_fallback" and err_name not in ("ExpiredIdTokenError", "RevokedIdTokenError", "InvalidIdTokenError"))
+        ):
+            raise HTTPException(
+                status_code=503,
+                detail=(
+                    f"Backend Firebase Admin credentials are missing or invalid ({err_name}, source={_CREDENTIAL_SOURCE}). "
+                    "Set FIREBASE_SERVICE_ACCOUNT_JSON or GOOGLE_APPLICATION_CREDENTIALS in Render."
+                ),
+            ) from exc
+        if err_name == "ExpiredIdTokenError":
+            raise HTTPException(status_code=401, detail="Your sign-in token has expired. Please refresh and sign in again.") from exc
+        if err_name == "RevokedIdTokenError":
+            raise HTTPException(status_code=401, detail="Your sign-in session was revoked. Please sign in again.") from exc
+        if err_name == "CertificateFetchError":
+            raise HTTPException(status_code=503, detail="Unable to fetch Firebase verification certificates. Please retry.") from exc
+        raise HTTPException(
+            status_code=401,
+            detail=f"Your sign-in session is invalid or expired ({err_name}).",
+        ) from exc
     email = decoded.get("email")
     return str(uid), (str(email) if isinstance(email, str) else None), decoded.get("email_verified") is True, token
 
@@ -355,6 +399,12 @@ async def health():
         "status": "ok",
         "service": "partbridge-agent-api",
         "llm_provider": get_llm_provider_mode(),
+        "firebase_admin": {
+            "project_id": PROJECT_ID,
+            "credential_source": _CREDENTIAL_SOURCE,
+            "service_account_configured": _CREDENTIAL_SOURCE not in ("anonymous_fallback", "invalid_service_account_json", "unknown"),
+            "revocation_checks": _CHECK_REVOKED_TOKENS,
+        },
         "ollama": {
             "reachable": ollama_health["reachable"],
             "status": ollama_health["status"],
@@ -402,6 +452,23 @@ async def invoke_marketplace_rpc(
             status_code=exc.http_status,
             content={"success": False, "error": {"code": exc.code, "message": exc.message}},
         )
+    except Exception as exc:
+        from .marketplace import core as mp_core
+        if mp_core._is_permission_denied_error(exc):
+            return JSONResponse(
+                status_code=503,
+                content={
+                    "success": False,
+                    "error": {
+                        "code": "unavailable",
+                        "message": (
+                            f"Backend Firestore access denied during {function_name}. "
+                            "Verify FIREBASE_SERVICE_ACCOUNT_JSON or GOOGLE_APPLICATION_CREDENTIALS on Render."
+                        ),
+                    },
+                },
+            )
+        raise
     finally:
         reset_request_token(handle)
 

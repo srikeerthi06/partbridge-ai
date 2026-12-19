@@ -38,22 +38,34 @@ async function invokeFunction<Req, Res>(name: string, data: Req): Promise<Res> {
     if (!currentUser) {
       throw new Error("Please sign in to continue.");
     }
-    const idToken = await currentUser.getIdToken();
     const base = getAgentApiBaseUrl();
-    const response = await fetch(`${base}/v1/rpc/${encodeURIComponent(name)}`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${idToken}`,
-      },
-      body: JSON.stringify({ data: data ?? {} }),
-    });
-    const payload = await response.json().catch(() => null);
+    const url = `${base}/v1/rpc/${encodeURIComponent(name)}`;
+    const forceFirstRefresh = name === "requestAccountRegistration";
+
+    const sendWithToken = async (forceRefresh: boolean) => {
+      const idToken = await currentUser.getIdToken(forceRefresh);
+      const response = await fetch(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({ data: data ?? {} }),
+      });
+      const payload = await response.json().catch(() => null);
+      return { response, payload };
+    };
+
+    let { response, payload } = await sendWithToken(forceFirstRefresh);
+    if (response.status === 401 && !forceFirstRefresh) {
+      ({ response, payload } = await sendWithToken(true));
+    }
     if (!response.ok || (payload && payload.success === false)) {
       const msg =
         payload?.error?.message ||
         payload?.detail ||
         `Request failed (${response.status}).`;
+      console.error(`[RPC ${name}] HTTP ${response.status}:`, msg);
       throw new Error(msg);
     }
     return ((payload && "result" in payload ? payload.result : payload) as Res);
