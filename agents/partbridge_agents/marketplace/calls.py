@@ -688,8 +688,8 @@ def authorize_buyer_call_batch(*, caller_uid: str | None, data: Any = None) -> d
                 for s_doc in query_where(db.collection("users"), "role", "==", "supplier").limit(50).stream():
                     if deterministic_id(s_doc.id, "supplier_profile") == lid:
                         cand = s_doc.to_dict() or {}
-                        if cand.get("status") == "active" and cand.get("uid") == s_doc.id:
-                            sup = cand
+                        if cand.get("status") == "active" and (cand.get("uid") in (None, "", s_doc.id)):
+                            sup = {**cand, "uid": s_doc.id}
                             listing = {
                                 "listingId": lid,
                                 "supplierUid": s_doc.id,
