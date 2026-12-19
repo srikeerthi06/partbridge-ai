@@ -2202,6 +2202,9 @@ def get_buyer_calling_workspace_context(*, caller_uid: str | None, data: Any = N
 
 
 def discover_suppliers_for_calling(*, caller_uid: str | None, data: Any = None) -> dict[str, Any]:
+    import logging
+    disc_logger = logging.getLogger("partbridge.marketplace.calls")
+
     user = require_permission(caller_uid, "marketplace:search")
     if user.role != "buyer":
         audit_denied(user, "buyer_supplier_discovery", None)
@@ -2214,8 +2217,7 @@ def discover_suppliers_for_calling(*, caller_uid: str | None, data: Any = None) 
     brand = optional_string(obj.get("brand"), "brand", 80)
     keywords = optional_string(obj.get("keywords"), "keywords", 200)
     limit = 10 if obj.get("limit") is None else int_in_range(obj.get("limit"), "limit", 1, 20)
-    if not part_number and not machine_model and not brand and not keywords:
-        raise MarketplaceError("invalid-argument", "Select a product or provide search terms first.")
+    has_query = bool(part_number or machine_model or brand or keywords)
     consume_rate_limit(user.uid, user.role, "catalogue_search")
 
     col = core.get_db().collection(LISTINGS_COLLECTION)
@@ -2229,14 +2231,25 @@ def discover_suppliers_for_calling(*, caller_uid: str | None, data: Any = None) 
     tokens = tokenize(" ".join(x for x in (keywords, part_number, machine_model, brand) if x), 10)
     if tokens:
         jobs.append(("keyword", 0, query_where(col, "searchTokens", "array_contains_any", tokens).limit(50)))
-    if not jobs:
-        return {"success": True, "suppliers": []}
 
     found: dict[str, dict[str, Any]] = {}
+    filtered_out: dict[str, int] = {
+        "not_approved": 0,
+        "self_listing": 0,
+        "inactive_supplier": 0,
+        "missing_opt_in": 0,
+        "invalid_phone": 0,
+    }
+    listings_scanned = 0
     for reason, weight, q in jobs:
         for doc in q.stream():
+            listings_scanned += 1
             listing = doc.to_dict() or {}
-            if listing.get("status") != "approved" or listing.get("supplierUid") == user.uid:
+            if listing.get("status") != "approved":
+                filtered_out["not_approved"] += 1
+                continue
+            if listing.get("supplierUid") == user.uid:
+                filtered_out["self_listing"] += 1
                 continue
             entry = found.setdefault(doc.id, {"listing": listing, "score": 0, "reasons": set()})
             entry["score"] += weight
@@ -2245,18 +2258,23 @@ def discover_suppliers_for_calling(*, caller_uid: str | None, data: Any = None) 
                 entry["score"] += hits * 10
             entry["reasons"].add(reason)
 
-    # Case-insensitive partial substring fallback so /buyer/calls matches valid supplier
-    # inventory even for partial part numbers, machine models, brands, or product names.
-    if len(found) < limit:
+    # Case-insensitive partial substring fallback across approved listings.
+    fallback_used = "none"
+    if has_query and len(found) < limit:
         p_sub = normalize_code(part_number).lower() if part_number else ""
         m_sub = normalize_code(machine_model).lower() if machine_model else ""
         b_sub = normalize_code(brand).lower() if brand else ""
         kw_subs = [t.lower() for t in tokens]
         for doc in query_where(col, "status", "==", "approved").limit(100).stream():
+            listings_scanned += 1
             if doc.id in found:
                 continue
             listing = doc.to_dict() or {}
-            if listing.get("status") != "approved" or listing.get("supplierUid") == user.uid:
+            if listing.get("status") != "approved":
+                filtered_out["not_approved"] += 1
+                continue
+            if listing.get("supplierUid") == user.uid:
+                filtered_out["self_listing"] += 1
                 continue
             pn_norm = normalize_code(str(listing.get("partNumber") or listing.get("partNumberNorm") or "")).lower()
             br_norm = normalize_code(str(listing.get("brand") or listing.get("brandNorm") or "")).lower()
@@ -2288,6 +2306,21 @@ def discover_suppliers_for_calling(*, caller_uid: str | None, data: Any = None) 
             if score > 0:
                 found[doc.id] = {"listing": listing, "score": score, "reasons": reasons}
 
+    # If no product is selected yet OR no listings matched the query, show available approved listings
+    # so the buyer sees real suppliers and their exact call opt-in status instead of an empty screen.
+    if not found:
+        fallback_used = "all_approved_listings" if has_query else "unfiltered_approved_listings"
+        for doc in query_where(col, "status", "==", "approved").limit(50).stream():
+            listings_scanned += 1
+            listing = doc.to_dict() or {}
+            if listing.get("status") != "approved":
+                filtered_out["not_approved"] += 1
+                continue
+            if listing.get("supplierUid") == user.uid:
+                filtered_out["self_listing"] += 1
+                continue
+            found[doc.id] = {"listing": listing, "score": 1, "reasons": {"available_supplier"}}
+
     sup_uids = {e["listing"]["supplierUid"] for e in found.values()}
     sup_map = {uid: p for uid in sup_uids if (p := load_active_supplier(uid)) is not None}
 
@@ -2295,9 +2328,15 @@ def discover_suppliers_for_calling(*, caller_uid: str | None, data: Any = None) 
     for lid, e in found.items():
         sup = sup_map.get(e["listing"]["supplierUid"])
         if not sup:
+            filtered_out["inactive_supplier"] += 1
             continue
         pub = public_listing_view(lid, e["listing"], sup)
         check = _evaluate_supplier_call_eligibility(sup)
+        if not check["eligible"]:
+            if check.get("issueCode") in ("missing_opt_in", "missing_opt_in_and_phone"):
+                filtered_out["missing_opt_in"] += 1
+            elif check.get("issueCode") == "invalid_phone":
+                filtered_out["invalid_phone"] += 1
         penalty = 50 if e["listing"].get("availability") == "out_of_stock" else 0
         loc_parts = list(dict.fromkeys(p for p in (pub.get("shopAddress"), pub.get("city"), pub.get("state")) if p))
         suppliers.append({
@@ -2317,6 +2356,7 @@ def discover_suppliers_for_calling(*, caller_uid: str | None, data: Any = None) 
             "availability": pub["availability"],
             "leadTimeDays": pub["leadTimeDays"],
             "aiCallEligible": check["eligible"],
+            "allow_ai_calls": check["eligible"],
             "callIneligibleReason": check["reason"],
             "issueCode": check.get("issueCode"),
             "actionRequired": check.get("actionRequired"),
@@ -2324,7 +2364,61 @@ def discover_suppliers_for_calling(*, caller_uid: str | None, data: Any = None) 
             "matchReasons": sorted(e["reasons"]),
             "relevance": e["score"] - penalty,
         })
-    suppliers.sort(key=lambda s: s["relevance"], reverse=True)
+
+    # Final fallback: if marketplace_listings is empty or has no active supplier listings,
+    # surface active registered suppliers from `users` so Section 3 shows real accounts and opt-in status.
+    suppliers_scanned = len(sup_uids)
+    if not suppliers:
+        fallback_used = "active_suppliers"
+        for doc in query_where(core.get_db().collection("users"), "role", "==", "supplier").limit(50).stream():
+            suppliers_scanned += 1
+            sup = doc.to_dict() or {}
+            if sup.get("status") != "active" or sup.get("uid") == user.uid:
+                filtered_out["inactive_supplier"] += 1
+                continue
+            check = _evaluate_supplier_call_eligibility(sup)
+            if not check["eligible"]:
+                if check.get("issueCode") in ("missing_opt_in", "missing_opt_in_and_phone"):
+                    filtered_out["missing_opt_in"] += 1
+                elif check.get("issueCode") == "invalid_phone":
+                    filtered_out["invalid_phone"] += 1
+            loc_parts = list(dict.fromkeys(p for p in (sup.get("shopAddress"), sup.get("city"), sup.get("state")) if p))
+            suppliers.append({
+                "listingId": deterministic_id(doc.id, "supplier_profile"),
+                "supplierRef": deterministic_id(doc.id, "sup_ref"),
+                "companyName": sup.get("companyName") or sup.get("name") or "Supplier",
+                "contactPerson": sup.get("name") or "",
+                "phone": _mask_phone(check["phone"]) if check["phone"] else (_mask_phone(sup.get("phone")) if sup.get("phone") else "Not shared"),
+                "email": "",
+                "location": ", ".join(loc_parts) if loc_parts else (sup.get("location") or ""),
+                "latitude": float(sup["latitude"]) if is_number(sup.get("latitude")) else None,
+                "longitude": float(sup["longitude"]) if is_number(sup.get("longitude")) else None,
+                "productName": "No listed item yet",
+                "partNumber": "—",
+                "brand": "—",
+                "compatibleModels": [],
+                "availability": "limited",
+                "leadTimeDays": 0,
+                "aiCallEligible": check["eligible"],
+                "allow_ai_calls": check["eligible"],
+                "callIneligibleReason": check["reason"],
+                "issueCode": check.get("issueCode"),
+                "actionRequired": check.get("actionRequired"),
+                "preferredLanguage": (sup.get("aiCallConsent") or {}).get("preferredLanguage") or sup.get("preferredLanguage") or "mr-IN",
+                "matchReasons": ["active_supplier_profile"],
+                "relevance": 0,
+            })
+
+    disc_logger.info(
+        "discover_suppliers_for_calling: has_query=%s fallback=%s listings_scanned=%d suppliers_scanned=%d returned=%d filtered_out=%s",
+        has_query,
+        fallback_used,
+        listings_scanned,
+        suppliers_scanned,
+        min(len(suppliers), limit),
+        filtered_out,
+    )
+    suppliers.sort(key=lambda s: (bool(s.get("aiCallEligible")), s["relevance"]), reverse=True)
     return {"success": True, "suppliers": suppliers[:limit]}
 
 

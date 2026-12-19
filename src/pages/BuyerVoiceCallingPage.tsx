@@ -281,10 +281,6 @@ export const BuyerVoiceCallingPage: React.FC = () => {
   }, [params, refreshBatches]);
 
   const runSupplierDiscovery = useCallback(async () => {
-    if (!productCtx.partNumber && !productCtx.modelNumber && !productCtx.brand && !productCtx.productName && !productCtx.description) {
-      setSuppliers([]);
-      return;
-    }
     setSuppliersLoading(true);
     setSuppliersError('');
     try {
@@ -305,7 +301,9 @@ export const BuyerVoiceCallingPage: React.FC = () => {
         return res.suppliers.filter((s) => s.aiCallEligible).slice(0, 5).map((s) => s.listingId);
       });
     } catch (err) {
-      setSuppliersError(err instanceof Error ? err.message : 'Unable to discover matching suppliers.');
+      const msg = err instanceof Error ? err.message : 'Unable to discover matching suppliers.';
+      console.error('BuyerVoiceCallingPage discoverSuppliersForCalling failed:', err);
+      setSuppliersError(msg);
     } finally {
       setSuppliersLoading(false);
     }
