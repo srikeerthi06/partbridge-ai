@@ -283,7 +283,7 @@ export const SupplierDashboard: React.FC = () => {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         <StatsCard label={t('supplier.products', 'Products')} value={inventory.length} icon={Package} accent="blue" helper={t('supplier.productsHelper', 'Your private inventory')}/>
         <StatsCard label={t('supplier.availableStock', 'Available Stock')} value={totalUnits} icon={Boxes} accent="cyan" helper={t('supplier.availableStockHelper', 'Units across active records')}/>
-        <StatsCard label={t('supplier.pendingRfqs', 'Pending RFQs')} value={pendingRfqs.length + liveRfqs.filter((r) => r.status === 'open' || r.status === 'calling').length} icon={Inbox} accent="violet" helper={t('supplier.pendingRfqsHelper', 'Awaiting your response')}/>
+        <StatsCard label={t('supplier.pendingRfqs', 'Pending RFQs')} value={pendingRfqs.length + liveRfqs.filter((r) => r.status === 'pending' || r.status === 'open' || r.status === 'requested' || r.status === 'calling').length} icon={Inbox} accent="violet" helper={t('supplier.pendingRfqsHelper', 'Awaiting your response')}/>
         <StatsCard label={t('supplier.issuedOffers', 'Issued Offers')} value={issuedQuotes.length} icon={FileText} accent="emerald" helper={`${expiredQuotes.length} expired`}/>
         <StatsCard label={t('supplier.pendingOrders', 'Pending Orders')} value={pendingOrders.length} icon={ShoppingBag} accent="amber" helper={t('supplier.pendingOrdersHelper', 'Awaiting supplier acceptance')}/>
       </div>
@@ -298,7 +298,7 @@ export const SupplierDashboard: React.FC = () => {
                 <span className="font-mono-tech text-[10px] uppercase text-[#06B6D4]">{rfq.status}</span>
               </div>
               <p className="text-[11px] text-slate-400">Qty {rfq.quantity} • {rfq.buyerEmail || 'Buyer'} {rfq.hubAddress ? `• ${rfq.hubAddress}` : ''}</p>
-              {(rfq.status === 'open' || rfq.status === 'calling') && (
+              {(rfq.status === 'pending' || rfq.status === 'open' || rfq.status === 'requested' || rfq.status === 'calling') && (
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"

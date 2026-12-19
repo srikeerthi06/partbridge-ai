@@ -35,7 +35,7 @@ import {
   getProcurementStatusMeta,
 } from '../utils/orderWorkflow';
 import { UserRole } from '../types';
-import { respondToLiveRfq, subscribeSupplierRfqs, type RfqRecord } from '../services/partbridgeBackend';
+import { createRfqAndQueueCall, respondToLiveRfq, subscribeSupplierRfqs, type RfqRecord } from '../services/partbridgeBackend';
 import {
   approveOrderQuotation,
   authorizeOrderSupplierCalls,
@@ -780,6 +780,36 @@ export const QuotationsPage: React.FC<QuotationsPageProps> = ({ role, defaultTab
     setNewOrderError('');
     setBusyId('creating-order');
     try {
+      const currentBuyer = auth.currentUser;
+      let sharedRfqError = '';
+      if (currentBuyer) {
+        try {
+          await createRfqAndQueueCall({
+            buyerUid: currentBuyer.uid,
+            buyerEmail: currentBuyer.email,
+            buyerName: profile?.name || profile?.companyName || currentBuyer.email || 'Buyer',
+            buyerLocation: {
+              address: cleanDelivery,
+              city: confirmedAddress?.district || profile?.city || '',
+              lat: buyerCoordinates?.latitude ?? null,
+              lng: buyerCoordinates?.longitude ?? null,
+            },
+            supplierId: null,
+            queryText: cleanDesc,
+            partName: cleanProduct || cleanPart || cleanModel || cleanBrand,
+            partNumber: cleanPart,
+            brand: cleanBrand,
+            model: cleanModel,
+            quantity: newOrderQty,
+            hubAddress: cleanDelivery,
+            language: preferredLanguage,
+          });
+        } catch (rfqErr) {
+          sharedRfqError = rfqErr instanceof Error ? rfqErr.message : 'Unable to save shared RFQ to Firestore.';
+          console.error('QuotationsPage createRfqAndQueueCall failed:', rfqErr);
+        }
+      }
+
       const res = await createBuyerOrderRequest({
         idempotencyKey: newOrderAttemptRef.current.key,
         ...(newOrderEnquiryId ? { enquiryId: newOrderEnquiryId } : {}),
@@ -796,6 +826,9 @@ export const QuotationsPage: React.FC<QuotationsPageProps> = ({ role, defaultTab
         contactMatchedSuppliers: newOrderAutoContact,
         ...(newOrderAutoContact ? { buyerConfirmation: true } : {}),
       });
+      if (sharedRfqError) {
+        setError(`Order saved via backend, but shared Firestore RFQ sync failed: ${sharedRfqError}`);
+      }
       setNewOrderOpen(false);
       newOrderAttemptRef.current = null;
       let callSummary = '';
@@ -1522,7 +1555,7 @@ export const QuotationsPage: React.FC<QuotationsPageProps> = ({ role, defaultTab
                     <p className="text-[11px] text-slate-400">
                       Qty {rfq.quantity} · {rfq.buyerEmail || 'Buyer'}{rfq.hubAddress ? ` · ${rfq.hubAddress}` : ''}
                     </p>
-                    {(rfq.status === 'open' || rfq.status === 'calling') && (
+                    {(rfq.status === 'pending' || rfq.status === 'open' || rfq.status === 'requested' || rfq.status === 'calling') && (
                       <div className="flex flex-wrap gap-2">
                         <button
                           type="button"

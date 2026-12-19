@@ -172,8 +172,51 @@ class UserContext:
         self.profile = profile
 
 
+_CREDENTIAL_WARNING_LOGGED = False
+
+
+def _is_permission_denied_error(exc: Exception) -> bool:
+    name = type(exc).__name__
+    msg = str(exc)
+    if (
+        name == "PermissionDenied"
+        or "Missing or insufficient permissions" in msg
+        or "PERMISSION_DENIED" in msg
+        or "The transaction has no transaction ID, so it cannot be rolled back" in msg
+    ):
+        return True
+    cause = exc.__cause__ or exc.__context__
+    if cause is not None and cause is not exc:
+        return _is_permission_denied_error(cause)
+    return False
+
+
+def _raise_firestore_config_error(exc: Exception, context: str) -> None:
+    if _is_permission_denied_error(exc):
+        raise MarketplaceError(
+            "failed-precondition",
+            f"Backend Firestore access denied during {context}. "
+            "Configure FIREBASE_SERVICE_ACCOUNT_JSON or GOOGLE_APPLICATION_CREDENTIALS with a service account "
+            "that has Cloud Datastore User / Firebase Admin access to the target project, "
+            "or set FIRESTORE_EMULATOR_HOST for local emulator runs.",
+        ) from exc
+
+
 def get_db():
     """Return Firebase Admin Firestore client lazily so unit-test stubs never break imports."""
+    global _CREDENTIAL_WARNING_LOGGED
+    if (
+        not _CREDENTIAL_WARNING_LOGGED
+        and not os.getenv("FIRESTORE_EMULATOR_HOST", "").strip()
+        and not os.getenv("FIREBASE_SERVICE_ACCOUNT_JSON", "").strip()
+        and not os.getenv("GOOGLE_APPLICATION_CREDENTIALS", "").strip()
+    ):
+        _CREDENTIAL_WARNING_LOGGED = True
+        import logging
+        logging.getLogger("partbridge.marketplace").warning(
+            "No FIRESTORE_EMULATOR_HOST, FIREBASE_SERVICE_ACCOUNT_JSON, or GOOGLE_APPLICATION_CREDENTIALS set. "
+            "Live Firestore calls may fail with 403 PermissionDenied if Application Default Credentials lack access."
+        )
     from firebase_admin import firestore as fb_firestore
     return fb_firestore.client()
 
@@ -181,7 +224,11 @@ def get_db():
 def run_transaction(fn: Callable[[Any], Any]) -> Any:
     """Execute a Firestore transaction cleanly via `core.get_db` and `core.transactional`."""
     db = get_db()
-    return transactional(fn)(db.transaction())
+    try:
+        return transactional(fn)(db.transaction())
+    except Exception as exc:
+        _raise_firestore_config_error(exc, "run_transaction")
+        raise
 
 
 def get_bucket():
@@ -474,7 +521,11 @@ def audit_denied(user: UserContext, resource_type: str, resource_id: str | None 
 def require_active_user(caller_uid: str | None, allowed_roles: tuple[str, ...] = ("buyer", "supplier")) -> UserContext:
     if not isinstance(caller_uid, str) or not caller_uid:
         raise MarketplaceError("unauthenticated", "Authentication is required.")
-    snap = get_db().collection("users").document(caller_uid).get()
+    try:
+        snap = get_db().collection("users").document(caller_uid).get()
+    except Exception as exc:
+        _raise_firestore_config_error(exc, "require_active_user")
+        raise
     if not snap.exists:
         raise MarketplaceError("permission-denied", "Account profile not found.")
     profile = snap.to_dict() or {}
@@ -579,7 +630,11 @@ def consume_rate_limit(uid: str, role: str, action: str) -> None:
             tx_obj = db.transaction(max_attempts=10)
         except TypeError:
             tx_obj = db.transaction()
-        _tx(tx_obj)
+        try:
+            _tx(tx_obj)
+        except Exception as exc:
+            _raise_firestore_config_error(exc, f"consume_rate_limit({action})")
+            raise
 
 
 def _canonical_json(value: Any) -> str:

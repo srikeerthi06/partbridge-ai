@@ -37,6 +37,7 @@ import {
 import { selectListingIdsForCalling, maskPhoneDisplay } from '../utils/buyerCalling';
 import { useAuth } from '../context/AuthContext';
 import { useBuyerLocation } from '../context/BuyerLocationContext';
+import { createRfqAndQueueCall } from '../services/partbridgeBackend';
 import {
   DISTANCE_FILTERS,
   buildOpenStreetMapDirectionsUrl,
@@ -546,6 +547,37 @@ export const BuyerAgentPage: React.FC = () => {
         throw new Error(
           finalResponse.message || 'The enquiry could not be submitted.',
         );
+      }
+
+      // Mirror submitted requirement to shared Firestore /rfqs so suppliers see it in real time.
+      const activeBuyer = auth.currentUser;
+      if (activeBuyer) {
+        try {
+          await createRfqAndQueueCall({
+            buyerUid: activeBuyer.uid,
+            buyerEmail: activeBuyer.email,
+            buyerName: profile?.name || profile?.companyName || activeBuyer.email || 'Buyer',
+            buyerLocation: {
+              address: confirmedAddress?.formattedAddress || profile?.location || '',
+              city: confirmedAddress?.district || profile?.city || '',
+              lat: buyerLocation?.latitude ?? null,
+              lng: buyerLocation?.longitude ?? null,
+            },
+            supplierId: null,
+            queryText: trimmedDescription,
+            partName: partNumber.trim() || trimmedModelNumber || brand.trim() || trimmedDescription.slice(0, 80),
+            partNumber: partNumber.trim(),
+            brand: brand.trim(),
+            model: trimmedModelNumber,
+            quantity,
+            hubAddress: confirmedAddress?.formattedAddress || profile?.location || '',
+            language: profile?.preferredLanguage || 'en-IN',
+          });
+        } catch (rfqErr) {
+          const msg = rfqErr instanceof Error ? rfqErr.message : 'Unable to sync RFQ to shared Firestore.';
+          console.error('BuyerAgentPage createRfqAndQueueCall failed:', rfqErr);
+          setSubmissionError(`Enquiry submitted, but live supplier RFQ sync failed: ${msg}`);
+        }
       }
 
       const confirmationPreviewUrl = file

@@ -11,16 +11,30 @@ import {
 } from "firebase/firestore";
 import { db } from "../firebase/firebase";
 
+export interface RfqBuyerLocation {
+  address: string;
+  city: string;
+  lat: number | null;
+  lng: number | null;
+}
+
 export interface RfqRecord {
   id: string;
   buyerUid: string;
+  buyerId: string;
+  buyerName: string;
   buyerEmail: string | null;
+  buyerLocation: RfqBuyerLocation | null;
+  supplierId: string | null;
   query: string;
   partName: string;
+  partNumber: string;
+  brand: string;
+  model: string;
   quantity: number;
   hubAddress: string;
   language: string;
-  status: "open" | "calling" | "quoted" | "closed";
+  status: "pending" | "open" | "requested" | "calling" | "quoted" | "closed";
   createdAt?: unknown;
 }
 
@@ -36,21 +50,40 @@ export function isValidSupplierPhone(phone: string): boolean {
 export async function createRfqAndQueueCall(input: {
   buyerUid: string;
   buyerEmail: string | null;
+  buyerName?: string;
+  buyerLocation?: Partial<RfqBuyerLocation> | null;
+  supplierId?: string | null;
   queryText: string;
   partName?: string;
+  partNumber?: string;
+  brand?: string;
+  model?: string;
   quantity?: number;
   hubAddress?: string;
   language: string;
 }): Promise<{ rfqId: string; callQueued: boolean; callDetail?: string }> {
+  const buyerLocation: RfqBuyerLocation = {
+    address: input.buyerLocation?.address || input.hubAddress || "",
+    city: input.buyerLocation?.city || "",
+    lat: typeof input.buyerLocation?.lat === "number" ? input.buyerLocation.lat : null,
+    lng: typeof input.buyerLocation?.lng === "number" ? input.buyerLocation.lng : null,
+  };
   const rfqRef = await addDoc(collection(db, "rfqs"), {
     buyerUid: input.buyerUid,
+    buyerId: input.buyerUid,
+    buyerName: input.buyerName || input.buyerEmail || "Buyer",
     buyerEmail: input.buyerEmail,
+    buyerLocation,
+    supplierId: input.supplierId || null,
     query: input.queryText,
     partName: input.partName || input.queryText,
+    partNumber: input.partNumber || "",
+    brand: input.brand || "",
+    model: input.model || "",
     quantity: input.quantity ?? 1,
-    hubAddress: input.hubAddress || "",
+    hubAddress: buyerLocation.address,
     language: input.language,
-    status: "open",
+    status: "pending",
     autoCallRequested: true,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
@@ -103,16 +136,33 @@ export function subscribeSupplierRfqs(
     (snap) => {
       const rows: RfqRecord[] = snap.docs.map((d) => {
         const data = d.data() as Record<string, unknown>;
+        const loc = data.buyerLocation && typeof data.buyerLocation === "object"
+          ? (data.buyerLocation as Record<string, unknown>)
+          : null;
         return {
           id: d.id,
-          buyerUid: String(data.buyerUid || ""),
+          buyerUid: String(data.buyerUid || data.buyerId || ""),
+          buyerId: String(data.buyerId || data.buyerUid || ""),
+          buyerName: String(data.buyerName || data.buyerEmail || "Buyer"),
           buyerEmail: (data.buyerEmail as string | null) ?? null,
+          buyerLocation: loc
+            ? {
+                address: String(loc.address || data.hubAddress || ""),
+                city: String(loc.city || ""),
+                lat: typeof loc.lat === "number" ? loc.lat : null,
+                lng: typeof loc.lng === "number" ? loc.lng : null,
+              }
+            : null,
+          supplierId: typeof data.supplierId === "string" && data.supplierId ? data.supplierId : null,
           query: String(data.query || ""),
           partName: String(data.partName || data.query || ""),
+          partNumber: String(data.partNumber || ""),
+          brand: String(data.brand || ""),
+          model: String(data.model || ""),
           quantity: Number(data.quantity || 1),
-          hubAddress: String(data.hubAddress || ""),
+          hubAddress: String(data.hubAddress || loc?.address || ""),
           language: String(data.language || "en"),
-          status: (data.status as RfqRecord["status"]) || "open",
+          status: (data.status as RfqRecord["status"]) || "pending",
           createdAt: data.createdAt,
         };
       });

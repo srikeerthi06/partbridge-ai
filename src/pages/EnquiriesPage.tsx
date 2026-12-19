@@ -152,7 +152,7 @@ export const EnquiriesPage: React.FC<EnquiriesPageProps> = ({ role, view = 'enqu
         </div>
       )}
 
-      {view === 'enquiries' && !loading && role === 'supplier' && (
+      {view === 'enquiries' && role === 'supplier' && (
         <div className="space-y-3">
           {liveRfqs.length > 0 && (
             <GlassCard className="space-y-3 p-5">
@@ -170,7 +170,7 @@ export const EnquiriesPage: React.FC<EnquiriesPageProps> = ({ role, view = 'enqu
                     <p className="text-[11px] text-slate-400">
                       Qty {rfq.quantity} · {rfq.buyerEmail || 'Buyer'}{rfq.hubAddress ? ` · ${rfq.hubAddress}` : ''}
                     </p>
-                    {(rfq.status === 'open' || rfq.status === 'calling') && (
+                    {(rfq.status === 'pending' || rfq.status === 'open' || rfq.status === 'requested' || rfq.status === 'calling') && (
                       <div className="flex flex-wrap gap-2">
                         <button
                           type="button"
@@ -209,7 +209,7 @@ export const EnquiriesPage: React.FC<EnquiriesPageProps> = ({ role, view = 'enqu
             </GlassCard>
           ))}
 
-          {supplierRequests.length===0 && liveRfqs.length===0 && (
+          {!loading && supplierRequests.length===0 && liveRfqs.length===0 && (
             <GlassCard className="space-y-2 p-8 text-center">
               <FileText className="mx-auto h-8 w-8 text-[#00D5FF]"/>
               <p className="text-sm text-[#F5F7FF]">No pending quotation requests.</p>
