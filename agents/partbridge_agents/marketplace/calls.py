@@ -682,7 +682,28 @@ def authorize_buyer_call_batch(*, caller_uid: str | None, data: Any = None) -> d
             snap = db.collection(LISTINGS_COLLECTION).document(lid).get()
             listing = snap.to_dict() if snap.exists else None
             sup = load_active_supplier(listing["supplierUid"]) if listing and listing.get("status") == "approved" else None
-            if not sup or listing["supplierUid"] == user.uid:
+            if not sup:
+                # Match synthetic listing IDs returned by discover_suppliers_for_calling's
+                # active supplier profile fallback (`deterministic_id(uid, "supplier_profile")`).
+                for s_doc in query_where(db.collection("users"), "role", "==", "supplier").limit(50).stream():
+                    if deterministic_id(s_doc.id, "supplier_profile") == lid:
+                        cand = s_doc.to_dict() or {}
+                        if cand.get("status") == "active" and cand.get("uid") == s_doc.id:
+                            sup = cand
+                            listing = {
+                                "listingId": lid,
+                                "supplierUid": s_doc.id,
+                                "companyName": cand.get("companyName") or cand.get("name") or "Supplier",
+                                "productName": part_number or machine_model or brand or "Spare Part Inquiry",
+                                "partNumber": part_number or "",
+                                "brand": brand or "",
+                                "compatibleModels": [machine_model] if machine_model else [],
+                                "availability": "limited",
+                                "status": "approved",
+                                "source": "supplier_profile_fallback",
+                            }
+                        break
+            if not sup or not listing or listing["supplierUid"] == user.uid:
                 raise MarketplaceError("failed-precondition", "Selected supplier listing is unavailable.")
             check = _evaluate_supplier_call_eligibility(sup)
             if not check["eligible"] and not allow_sim_no_consent:
